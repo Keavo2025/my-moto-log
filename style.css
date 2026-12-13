@@ -93,10 +93,6 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action
 }
 .next .n { font-weight: 600; flex: 1; }
 .chev { color: #8d877d; font-size: 22px; line-height: 1; margin-top: -3px; }
-.logit {
-  display: block; min-height: 34px; margin: -4px 0 8px; padding: 0; background: none; border: 0; text-align: left;
-  color: var(--orange); font-size: 13.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px;
-}
 .next .d { font-variant-numeric: tabular-nums; color: #d8d2c7; white-space: nowrap; }
 .next .s-over .d { color: #ff8a70; font-weight: 800; }
 .next .s-now .d { color: var(--orange); font-weight: 800; }
@@ -247,3 +243,9 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .two:has(.btn[hidden]) .btn { grid-column: 1 / -1; }
 #more .card:first-of-type { margin-top: 8px; }
 @media (max-width: 370px) { .shead h2 { font-size: 20px; } .chips button { padding: 0 9px; } }
+.meter button.v { background: none; border: 0; border-bottom: 1px dashed #555; border-radius: 0; padding: 0 0 2px; margin: 0; text-align: left; font-family: inherit; }
+.meter button.v.empty { font-size: 20px; line-height: 1.2; letter-spacing: 0; white-space: normal; max-width: 9.5em; padding: 6px 0 8px; }
+.fromstart { display: block; width: 100%; margin: 0 0 14px; padding: 10px 12px; min-height: 44px; text-align: left; background: #fff1e6; border: 1.5px dashed var(--ink); border-radius: 10px; font-size: 14.5px; font-weight: 700; }
+.sheet .fromstart { margin-top: 14px; margin-bottom: 0; }
+#dueStart { margin: -6px 0 14px; }
+.t-hours .tag { background: #e7e0d4; color: var(--ink); }

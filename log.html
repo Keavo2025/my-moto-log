@@ -26,8 +26,8 @@
   </label>
   <div class="stats">
     <div class="meter">
-      <span class="k">Hour meter</span>
-      <span class="v" id="meter">--</span>
+      <span class="k" id="meterK">Hour meter</span>
+      <button type="button" class="v" id="meter">--</button>
     </div>
     <div class="spent">
       <span class="k">Spent on parts</span>
@@ -114,6 +114,26 @@
   </form>
 </dialog>
 
+<!-- the hour meter: type the current reading; the first one is the start -->
+<dialog id="hoursSheet" class="sheet" aria-labelledby="hTitle">
+  <form id="hForm" method="dialog" novalidate>
+    <div class="sheethead">
+      <h2 id="hTitle">Hours</h2>
+      <button type="button" class="x" data-close aria-label="Close">&times;</button>
+    </div>
+    <label class="f"><span id="hLabel">Hour-meter reading</span>
+      <input type="number" id="hReading" inputmode="decimal" step="0.1" min="0" placeholder="0.0">
+      <span class="hint" id="hHint"></span>
+    </label>
+    <p class="err" id="hErr" role="alert" hidden></p>
+    <div class="two">
+      <button type="submit" class="btn" id="hSave">Save</button>
+      <button type="button" class="btn danger" id="hDel" hidden>Delete</button>
+    </div>
+    <button type="button" class="fromstart" id="hChangeStart" hidden></button>
+  </form>
+</dialog>
+
 <!-- one service: when it is due and KTM's checklist -->
 <dialog id="dueSheet" class="sheet" aria-labelledby="dueTitle">
   <div class="sheethead">
@@ -122,6 +142,7 @@
   </div>
   <p class="badge" id="dueBadge"></p>
   <dl class="duedl" id="dueDl"></dl>
+  <button type="button" class="fromstart" id="dueStart" hidden></button>
   <button type="button" class="btn" id="dueLog">Log this service</button>
   <h3 class="listhead">KTM's checklist <span class="count" id="dueCount"></span></h3>
   <div id="dueList"></div>

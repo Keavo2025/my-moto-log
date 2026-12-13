@@ -5,7 +5,7 @@
   var KEY = 'myMotoLog.v1';
   var DEFAULT_BIKE = '2022 KTM 85, small wheel';
   var S = window.MML_SCHEDULE;
-  var TYPES = { service: 'Service', ride: 'Ride', part: 'Part' };
+  var TYPES = { service: 'Service', ride: 'Ride', part: 'Part', hours: 'Hours' };
   var WRENCH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.2 5.2L3 18l3 3 6.5-6.5a4 4 0 0 0 5.2-5.2l-2.4 2.4-2.1-.7-.7-2.1z"/></svg>';
 
   function $(id) { return document.getElementById(id); }
@@ -60,6 +60,7 @@
       if (!o.services.length && !o.other) return null;
     }
     if (e.type === 'ride') o.where = String(e.where || '').slice(0, 120);
+    if (e.type === 'hours' && e.start) o.start = true;
     if (e.type === 'part') {
       o.part = String(e.part || '').slice(0, 120);
       o.where = String(e.where || '').slice(0, 120);
@@ -74,6 +75,8 @@
     out.name = String(d.name || '').trim().slice(0, 30);
     out.bike = String(d.bike || DEFAULT_BIKE).slice(0, 60);
     out.entries = d.entries.map(cleanEntry).filter(Boolean);
+    var seenStart = false;   /* a log has at most one start */
+    out.entries.forEach(function (e) { if (e.start) { if (seenStart) delete e.start; seenStart = true; } });
     return out;
   }
   function load() {
@@ -118,18 +121,36 @@
     });
     return m;
   }
+  /* The START: the reading every service counts from.
+     It is the "start" entry if the log has one, otherwise the first reading ever logged. */
+  function startEntry() { return state.entries.filter(function (e) { return e.type === 'hours' && e.start; })[0] || null; }
+  function firstReadingEntry() {
+    var first = null;
+    state.entries.forEach(function (e) {
+      if (!isNum(e.hours)) return;
+      if (!first || e.date < first.date || (e.date === first.date && e.created < first.created)) first = e;
+    });
+    return first;
+  }
+  function getStart() {
+    var e = startEntry() || firstReadingEntry();
+    return e ? e.hours : null;
+  }
   function serviceStatus() {
     var now = latestReading();
+    var start = getStart();
     return S.services.map(function (sv) {
       var last = null;
       state.entries.forEach(function (e) {
         if (e.type !== 'service' || !isNum(e.hours)) return;
+        if (start !== null && e.hours < start) return;   /* before the start: kept in History, not counted */
         var hit = (e.services || []).some(function (id) { return sv.covers.indexOf(id) >= 0; });
         if (hit && (last === null || e.hours > last)) last = e.hours;
       });
-      var o = { sv: sv, last: last, dueAt: null, dueIn: null, state: 'none' };
-      if (last !== null) {
-        o.dueAt = r1(last + sv.hours);
+      var o = { sv: sv, last: last, start: start, fromStart: last === null && start !== null, dueAt: null, dueIn: null, state: 'none' };
+      var base = last !== null ? last : start;
+      if (base !== null) {
+        o.dueAt = r1(base + sv.hours);
         o.dueIn = r1(o.dueAt - now);
         o.state = o.dueIn < 0 ? 'over' : (o.dueIn === 0 ? 'now' : 'ok');
       }
@@ -186,7 +207,9 @@
     document.title = titleText();
     $('bike').value = state.bike;
     var now = latestReading();
-    $('meter').textContent = now === null ? '--' : fmtH(now) + ' h';
+    $('meter').textContent = now === null ? 'Tap to enter your hours' : fmtH(now) + ' h';
+    $('meter').classList.toggle('empty', now === null);
+    $('meter').setAttribute('aria-label', now === null ? 'Tap to enter your hours' : 'Hour meter ' + fmtH(now) + ' hours. Tap to update.');
     $('spent').textContent = money(totalSpent());
     var list = serviceStatus().slice().sort(function (a, b) {
       if ((a.state === 'none') !== (b.state === 'none')) return a.state === 'none' ? 1 : -1;
@@ -195,7 +218,6 @@
     });
     var ol = $('next');
     ol.textContent = '';
-    var hinted = false;   /* the first-use line shows at most once */
     list.forEach(function (st) {
       var li = el('li', 's-' + st.state);
       var b = el('button', 'line'); b.type = 'button'; b.dataset.due = st.sv.id;
@@ -203,11 +225,6 @@
       b.appendChild(el('span', 'd', dueText(st)));
       var ch = el('span', 'chev', '›'); ch.setAttribute('aria-hidden', 'true'); b.appendChild(ch);
       li.appendChild(b);
-      if (st.state === 'none' && !hinted) {
-        hinted = true;
-        var h = el('button', 'logit', 'Know when this was last done? Log it.'); h.type = 'button'; h.dataset.log = st.sv.id;
-        li.appendChild(h);
-      }
       ol.appendChild(li);
     });
   }
@@ -226,6 +243,9 @@
      ['Due at', st.dueAt === null ? '--' : fmtH(st.dueAt) + ' h']].forEach(function (row) {
       var d = el('div'); d.appendChild(el('dt', null, row[0])); d.appendChild(el('dd', null, row[1])); dl.appendChild(d);
     });
+    var fs = $('dueStart');
+    fs.hidden = !st.fromStart;
+    if (st.fromStart) fs.textContent = 'Counting from your start at ' + fmtH(st.start) + ' h. Tap to change.';
     $('dueCount').textContent = '(' + S.items.filter(function (it) { return it.every === st.sv.hours; }).length + ')';
     var box = $('dueList'); box.textContent = ''; box.appendChild(serviceList(st.sv));
     openDialog($('dueSheet'));
@@ -240,11 +260,13 @@
       return names.join(' + ') || 'Service';
     }
     if (e.type === 'ride') return e.where || 'Ride';
+    if (e.type === 'hours') return e.start ? 'Start' : 'Hours updated';
     return e.part || 'Part';
   }
   function renderHistory() {
     var ul = $('hist');
     ul.textContent = '';
+    var start = getStart();
     var list = state.entries.filter(function (e) { return filter === 'all' || e.type === filter; })
       .sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : b.created - a.created; });
     list.forEach(function (e) {
@@ -258,12 +280,13 @@
       var meta = [fmtDate(e.date)];
       if (e.type === 'part' && e.where) meta.push(e.where);
       if (isNum(e.hours)) meta.push('at ' + fmtH(e.hours) + ' h');
+      if (e.type === 'service' && start !== null && e.hours < start) meta.push('before your start');
       mid.appendChild(el('span', 'meta', meta.join(' · ')));
       if (e.notes) mid.appendChild(el('span', 'notes', e.notes));
       b.appendChild(mid);
       var side = '';
       if (e.type === 'part') side = money(e.cost || 0);
-      if (e.type === 'ride') {
+      if (e.type === 'ride' || (e.type === 'hours' && !e.start)) {
         var p = prevReading(e.date, e.created, e.id);
         if (p !== null) side = (e.hours - p >= 0 ? '+' : '') + fmtH(e.hours - p) + ' h';
       }
@@ -273,7 +296,7 @@
     });
     var empty = $('histEmpty');
     empty.hidden = list.length > 0;
-    empty.textContent = state.entries.length ? 'Nothing of this kind yet.' : 'Nothing logged yet. Use the buttons below to add a service, a ride or a part.';
+    empty.textContent = state.entries.length ? 'Nothing of this kind yet.' : 'Nothing logged yet. Tap the hour meter to enter your hours, or use the buttons below.';
   }
 
   function renderRef() {
@@ -299,7 +322,7 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { t.classList.remove('on'); }, 3200);
   }
-  function openDialog(d) { if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
+  function openDialog(d) { if (d.open) return; if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
   function closeDialog(d) { if (d.close) d.close(); else d.removeAttribute('open'); }
   function ask(msg, yesLabel) {
     return new Promise(function (resolve) {
@@ -416,6 +439,57 @@
     return o;
   }
 
+  /* ---------- the hour meter: type the current reading; the first one is the start ---------- */
+  var hmode = null, hentry = null;
+  function openHours(mode, entry) {
+    hmode = mode; hentry = entry || null;
+    var last = latestReading(), start = getStart();
+    var T = { first: 'Enter your hours', update: 'Update hours', start: 'Change your start', edit: 'Edit hours' };
+    $('hTitle').textContent = T[mode];
+    $('hLabel').textContent = mode === 'start' ? 'Start reading' : 'Hour-meter reading';
+    $('hReading').value = mode === 'start' ? (start === null ? '' : start) : (mode === 'edit' ? entry.hours : '');
+    $('hHint').textContent = mode === 'first' ? 'Read it from the bike\u2019s hour meter. Every service counts from here, so nothing is overdue on day one.'
+      : mode === 'update' ? 'Last reading: ' + fmtH(last) + ' h'
+      : mode === 'start' ? 'Every service counts from this reading until it is logged.'
+      : '';
+    var cs = $('hChangeStart');
+    cs.hidden = mode !== 'update' || start === null;
+    if (!cs.hidden) cs.textContent = 'Your start: ' + fmtH(start) + ' h. Change it';
+    $('hDel').hidden = mode !== 'edit';
+    $('hErr').hidden = true;
+    openDialog($('hoursSheet'));
+    $('hReading').focus();
+  }
+  function hfail(msg) { var e = $('hErr'); e.textContent = msg; e.hidden = false; $('hReading').focus(); }
+  function saveHours() {
+    var raw = $('hReading').value.trim(), v = Number(raw);
+    if (raw === '' || !isFinite(v) || v < 0) return hfail('Enter the reading from the hour meter.');
+    v = r1(v);
+    var msg = 'Hours updated.';
+    if (hmode === 'first') {
+      state.entries.push(cleanEntry({ type: 'hours', start: true, date: today(), hours: v, created: Date.now() }));
+      msg = 'Start set at ' + fmtH(v) + ' h.';
+    } else if (hmode === 'update') {
+      var last = latestReading();
+      if (v < last) return hfail('The meter cannot go backwards. The last reading was ' + fmtH(last) + ' h.');
+      if (v === last) { closeDialog($('hoursSheet')); toast('Hours unchanged.'); return; }
+      state.entries.push(cleanEntry({ type: 'hours', date: today(), hours: v, created: Date.now() }));
+    } else if (hmode === 'start') {
+      var se = startEntry();
+      if (se) se.hours = v;
+      else {
+        var first = firstReadingEntry();   /* place the start just before the first reading in the log */
+        state.entries.push(cleanEntry({ type: 'hours', start: true, date: first ? first.date : today(), hours: v, created: first ? first.created - 1 : Date.now() }));
+      }
+      msg = 'Start set at ' + fmtH(v) + ' h.';
+    } else {
+      var p = prevReading(hentry.date, hentry.created, hentry.id);
+      if (p !== null && v < p) return hfail('The meter cannot go backwards. The reading before this one was ' + fmtH(p) + ' h.');
+      hentry.hours = v;
+    }
+    if (save()) { closeDialog($('hoursSheet')); if (dueOpen && $('dueSheet').open) openDue(dueOpen); renderAll(); toast(msg); }
+  }
+
   /* ---------- back up and restore ---------- */
   function isIOS() {
     var ua = navigator.userAgent || '';
@@ -499,7 +573,9 @@
     var b = ev.target.closest('button[data-id]');
     if (!b) return;
     var e = state.entries.filter(function (x) { return x.id === b.dataset.id; })[0];
-    if (e) openSheet(e.type, e);
+    if (!e) return;
+    if (e.type === 'hours') openHours(e.start ? 'start' : 'edit', e);
+    else openSheet(e.type, e);
   });
 
   $('fHours').addEventListener('input', hoursHint);
@@ -512,14 +588,24 @@
     b.addEventListener('click', function () { closeDialog(b.closest('dialog')); });
   });
   $('next').addEventListener('click', function (ev) {
-    var log = ev.target.closest('button[data-log]');
-    if (log) { openSheet('service', null, log.dataset.log); return; }
     var line = ev.target.closest('button[data-due]');
     if (line) openDue(line.dataset.due);
   });
   $('dueLog').addEventListener('click', function () {
     closeDialog($('dueSheet'));
     openSheet('service', null, dueOpen);
+  });
+  $('meter').addEventListener('click', function () { openHours(latestReading() === null ? 'first' : 'update'); });
+  $('hForm').addEventListener('submit', function (ev) { ev.preventDefault(); saveHours(); });
+  $('hChangeStart').addEventListener('click', function () { openHours('start'); });
+  $('dueStart').addEventListener('click', function () { openHours('start'); });
+  $('hDel').addEventListener('click', function () {
+    var id = hentry.id;
+    ask('Delete this reading? This cannot be undone.', 'Delete').then(function (yes) {
+      if (!yes) return;
+      state.entries = state.entries.filter(function (x) { return x.id !== id; });
+      if (save()) { closeDialog($('hoursSheet')); renderAll(); toast('Deleted.'); }
+    });
   });
   $('moreBtn').addEventListener('click', function () { openDialog($('more')); $('more').scrollTop = 0; });
   $('form').addEventListener('submit', function (ev) {
