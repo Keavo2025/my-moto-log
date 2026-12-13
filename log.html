@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>My Moto Log</title>
+<meta name="theme-color" content="#0b0b0b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="My Moto Log">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="log">
+
+<header class="top">
+  <label class="bike">
+    <span class="sr">Bike name (tap to edit)</span>
+    <input id="bike" type="text" maxlength="60" autocomplete="off" spellcheck="false" enterkeyhint="done">
+  </label>
+  <div class="stats">
+    <div class="meter">
+      <span class="k">Hour meter</span>
+      <span class="v" id="meter">--</span>
+    </div>
+    <div class="spent">
+      <span class="k">Spent on parts</span>
+      <span class="v" id="spent">$0.00</span>
+    </div>
+  </div>
+  <h2 class="k nextk">Next due</h2>
+  <ol class="next" id="next"></ol>
+</header>
+
+<main>
+  <aside class="tip" id="tip" hidden>
+    <p><strong>On iPhone:</strong> tap Share, then <strong>Add to Home Screen</strong>. Safari can clear a site's saved data if the site is not used. Back up now and then.</p>
+    <button type="button" id="tipOk">Got it</button>
+  </aside>
+
+  <section aria-labelledby="hHist">
+    <div class="shead">
+      <h2 id="hHist">History</h2>
+      <div class="chips" role="group" aria-label="Filter history">
+        <button type="button" data-f="all" aria-pressed="true">All</button>
+        <button type="button" data-f="service" aria-pressed="false">Service</button>
+        <button type="button" data-f="ride" aria-pressed="false">Ride</button>
+        <button type="button" data-f="part" aria-pressed="false">Part</button>
+      </div>
+    </div>
+    <ul class="hist" id="hist"></ul>
+    <p class="empty" id="histEmpty" hidden></p>
+  </section>
+
+  <section aria-labelledby="hDue">
+    <div class="shead"><h2 id="hDue">Due next</h2></div>
+    <div id="due"></div>
+    <p class="note"><span class="wr" aria-hidden="true"></span> = KTM's manual says have a workshop do it. A 40-hour service covers the 20 and the 10. A 20-hour service covers the 10.</p>
+  </section>
+
+  <section aria-labelledby="hRef">
+    <div class="shead"><h2 id="hRef">Also in the manual</h2></div>
+    <details class="card">
+      <summary>After every race <span class="count" id="raceCount"></span></summary>
+      <ul class="check" id="race"></ul>
+    </details>
+    <details class="card">
+      <summary>By the calendar</summary>
+      <h3>Every 12 months</h3>
+      <ul class="check" id="yearly"></ul>
+      <h3>Every 48 months</h3>
+      <ul class="check" id="four"></ul>
+    </details>
+    <p class="sand" id="sand"></p>
+    <p class="note" id="src"></p>
+  </section>
+
+  <section aria-labelledby="hBack">
+    <div class="shead"><h2 id="hBack">Back up</h2></div>
+    <p class="note">The log lives only on this phone. Back up saves it as a file you keep.</p>
+    <div class="two">
+      <button type="button" class="btn" id="backup">Back up</button>
+      <button type="button" class="btn ghost" id="restore">Restore</button>
+    </div>
+    <input type="file" id="file" accept=".json,application/json" hidden>
+  </section>
+</main>
+
+<nav class="add" aria-label="Add to the log">
+  <button type="button" data-add="service"><span aria-hidden="true">+</span> Service</button>
+  <button type="button" data-add="ride"><span aria-hidden="true">+</span> Ride</button>
+  <button type="button" data-add="part"><span aria-hidden="true">+</span> Part</button>
+</nav>
+
+<dialog id="sheet" class="sheet" aria-labelledby="sheetTitle">
+  <form id="form" method="dialog" novalidate>
+    <div class="sheethead">
+      <h2 id="sheetTitle">Add</h2>
+      <button type="button" class="x" id="cancel" aria-label="Close">&times;</button>
+    </div>
+
+    <label class="f">Date
+      <input type="date" id="fDate" required>
+    </label>
+
+    <label class="f" data-for="service ride"><span id="hoursLabel">Hour-meter reading</span>
+      <input type="number" id="fHours" inputmode="decimal" step="0.1" min="0" placeholder="0.0">
+      <span class="hint" id="hoursHint"></span>
+    </label>
+
+    <fieldset class="f" data-for="service">
+      <legend>What was done</legend>
+      <div id="fServices"></div>
+      <label class="tick"><input type="checkbox" id="fOtherOn"><span>Other</span></label>
+      <input type="text" id="fOther" maxlength="120" placeholder="What else was done" hidden>
+    </fieldset>
+
+    <label class="f" data-for="part">Part
+      <input type="text" id="fPart" maxlength="120" autocomplete="off">
+    </label>
+
+    <label class="f" data-for="ride part"><span id="whereLabel">Where</span>
+      <input type="text" id="fWhere" maxlength="120" autocomplete="off">
+    </label>
+
+    <label class="f" data-for="part">Cost
+      <input type="number" id="fCost" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
+    </label>
+
+    <label class="f">Notes
+      <textarea id="fNotes" rows="3" maxlength="1000"></textarea>
+    </label>
+
+    <p class="err" id="err" role="alert" hidden></p>
+
+    <div class="two">
+      <button type="submit" class="btn" id="save">Save</button>
+      <button type="button" class="btn danger" id="del" hidden>Delete</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="ask" class="ask" aria-labelledby="askMsg">
+  <p id="askMsg"></p>
+  <div class="two">
+    <button type="button" class="btn ghost" id="askNo">Cancel</button>
+    <button type="button" class="btn danger" id="askYes">Yes</button>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="schedule.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
