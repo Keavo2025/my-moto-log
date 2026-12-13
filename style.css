@@ -249,3 +249,16 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .sheet .fromstart { margin-top: 14px; margin-bottom: 0; }
 #dueStart { margin: -6px 0 14px; }
 .t-hours .tag { background: #e7e0d4; color: var(--ink); }
+.own { display: block; font-size: 12px; font-weight: 600; color: var(--orange); margin-top: 1px; }
+.iv { margin-top: 18px; padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+.iv .f { margin-top: 0; }
+.ivrow { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-weight: 700; }
+.ivrow input { width: 5.2em; min-height: 46px; padding: 8px 10px; border: 1.5px solid var(--ink); border-radius: 10px; background: #fff; font-size: 17px; font-weight: 600; -webkit-appearance: none; appearance: none; }
+.btn.small { min-height: 46px; padding: 0 18px; margin-left: auto; font-size: 15px; }
+.iv .err { margin-top: 10px; }
+#dueRem { margin-top: 12px; } #dueRem .btn { width: 100%; }
+.remlist { display: grid; gap: 8px; margin-top: 10px; }
+.remlist:empty { display: none; }
+.remrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 50px; padding: 0 12px; text-align: left; background: #fff; border: 1px solid var(--line); border-radius: 12px; font-weight: 700; }
+.remrow .side { color: var(--muted); font-weight: 600; }
+#remAdd { width: 100%; margin-top: 10px; }

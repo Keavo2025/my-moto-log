@@ -5,6 +5,7 @@
   var KEY = 'myMotoLog.v1';
   var DEFAULT_BIKE = '2022 KTM 85, small wheel';
   var S = window.MML_SCHEDULE;
+  var MAX_REMINDERS = 8;
   var TYPES = { service: 'Service', ride: 'Ride', part: 'Part', hours: 'Hours' };
   var WRENCH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.2 5.2L3 18l3 3 6.5-6.5a4 4 0 0 0 5.2-5.2l-2.4 2.4-2.1-.7-.7-2.1z"/></svg>';
 
@@ -37,7 +38,7 @@
   function isNum(x) { return typeof x === 'number' && isFinite(x); }
 
   /* ---------- data ---------- */
-  function blank() { return { version: 1, name: '', bike: DEFAULT_BIKE, entries: [], tipSeen: false }; }
+  function blank() { return { version: 1, name: '', bike: DEFAULT_BIKE, intervals: {}, reminders: [], entries: [], tipSeen: false }; }
   function cleanEntry(e) {
     if (!e || !TYPES[e.type] || !/^\d{4}-\d{2}-\d{2}$/.test(e.date || '')) return null;
     var o = {
@@ -57,7 +58,8 @@
         return S.services.some(function (s) { return s.id === id; });
       });
       o.other = String(e.other || '').slice(0, 120);
-      if (!o.services.length && !o.other) return null;
+      if (e.reminder) { o.reminder = String(e.reminder).slice(0, 40); o.rname = String(e.rname || 'Reminder').slice(0, 40); }
+      if (!o.services.length && !o.other && !o.reminder) return null;
     }
     if (e.type === 'ride') o.where = String(e.where || '').slice(0, 120);
     if (e.type === 'hours' && e.start) o.start = true;
@@ -74,6 +76,16 @@
     var out = blank();
     out.name = String(d.name || '').trim().slice(0, 30);
     out.bike = String(d.bike || DEFAULT_BIKE).slice(0, 60);
+    /* this phone's own intervals: the same as the manual's or shorter, never longer */
+    S.services.forEach(function (sv) {
+      var v = d.intervals ? Number(d.intervals[sv.id]) : NaN;
+      if (isFinite(v) && v >= 1 && v < sv.hours) out.intervals[sv.id] = r1(v);
+    });
+    /* this phone's own reminders */
+    (Array.isArray(d.reminders) ? d.reminders : []).slice(0, MAX_REMINDERS).forEach(function (r) {
+      var name = String((r && r.name) || '').trim().slice(0, 40), h = Number(r && r.hours);
+      if (name && isFinite(h) && h >= 1 && h <= 1000) out.reminders.push({ id: String(r.id || ('r' + Date.now().toString(36) + out.reminders.length)).slice(0, 40), name: name, hours: r1(h) });
+    });
     out.entries = d.entries.map(cleanEntry).filter(Boolean);
     var seenStart = false;   /* a log has at most one start */
     out.entries.forEach(function (e) { if (e.start) { if (seenStart) delete e.start; seenStart = true; } });
@@ -136,21 +148,33 @@
     var e = startEntry() || firstReadingEntry();
     return e ? e.hours : null;
   }
+  function ownInterval(sv) {
+    var v = state.intervals ? state.intervals[sv.id] : null;
+    return isNum(v) && v >= 1 && v < sv.hours ? v : sv.hours;
+  }
+  /* one line per service, then one per reminder */
   function serviceStatus() {
     var now = latestReading();
     var start = getStart();
-    return S.services.map(function (sv) {
+    var lines = S.services.map(function (sv) {
+      return { key: sv.id, kind: 'service', name: sv.name, sv: sv, ktm: sv.hours, every: ownInterval(sv),
+        hit: function (e) { return (e.services || []).some(function (id) { return sv.covers.indexOf(id) >= 0; }); } };
+    }).concat((state.reminders || []).map(function (r) {
+      return { key: 'r:' + r.id, kind: 'reminder', name: r.name, rem: r, ktm: null, every: r.hours,
+        hit: function (e) { return e.reminder === r.id; } };
+    }));
+    return lines.map(function (o) {
       var last = null;
       state.entries.forEach(function (e) {
         if (e.type !== 'service' || !isNum(e.hours)) return;
         if (start !== null && e.hours < start) return;   /* before the start: kept in History, not counted */
-        var hit = (e.services || []).some(function (id) { return sv.covers.indexOf(id) >= 0; });
-        if (hit && (last === null || e.hours > last)) last = e.hours;
+        if (o.hit(e) && (last === null || e.hours > last)) last = e.hours;
       });
-      var o = { sv: sv, last: last, start: start, fromStart: last === null && start !== null, dueAt: null, dueIn: null, state: 'none' };
+      o.last = last; o.start = start; o.fromStart = last === null && start !== null;
+      o.dueAt = null; o.dueIn = null; o.state = 'none';
       var base = last !== null ? last : start;
       if (base !== null) {
-        o.dueAt = r1(base + sv.hours);
+        o.dueAt = r1(base + o.every);
         o.dueIn = r1(o.dueAt - now);
         o.state = o.dueIn < 0 ? 'over' : (o.dueIn === 0 ? 'now' : 'ok');
       }
@@ -200,7 +224,8 @@
     inp.style.width = Math.ceil(m.getBoundingClientRect().width) + 'px';
     $('titleRest').textContent = inp.value.trim() ? '’s Moto Log' : ' Moto Log';
   }
-  function statusOf(id) { return serviceStatus().filter(function (st) { return st.sv.id === id; })[0]; }
+  function statusOf(key) { return serviceStatus().filter(function (st) { return st.key === key; })[0]; }
+  function fmtEvery(h) { return 'every ' + (h === Math.round(h) ? String(h) : fmtH(h)) + ' h'; }
   function renderTop() {
     if (document.activeElement !== $('who')) $('who').value = state.name;
     fitWho();
@@ -213,15 +238,18 @@
     $('spent').textContent = money(totalSpent());
     var list = serviceStatus().slice().sort(function (a, b) {
       if ((a.state === 'none') !== (b.state === 'none')) return a.state === 'none' ? 1 : -1;
-      if (a.state === 'none') return a.sv.hours - b.sv.hours;
-      return a.dueIn - b.dueIn || a.sv.hours - b.sv.hours;
+      if (a.state === 'none') return 0;                 /* keep the listed order */
+      return a.dueIn - b.dueIn;
     });
     var ol = $('next');
     ol.textContent = '';
     list.forEach(function (st) {
       var li = el('li', 's-' + st.state);
-      var b = el('button', 'line'); b.type = 'button'; b.dataset.due = st.sv.id;
-      b.appendChild(el('span', 'n', st.sv.name));
+      var b = el('button', 'line'); b.type = 'button'; b.dataset.due = st.key;
+      var n = el('span', 'n', st.name);
+      if (st.kind === 'service' && st.every < st.ktm) n.appendChild(el('span', 'own', 'yours: ' + fmtEvery(st.every)));
+      if (st.kind === 'reminder') n.appendChild(el('span', 'own', 'your reminder'));
+      b.appendChild(n);
       b.appendChild(el('span', 'd', dueText(st)));
       var ch = el('span', 'chev', '›'); ch.setAttribute('aria-hidden', 'true'); b.appendChild(ch);
       li.appendChild(b);
@@ -235,10 +263,10 @@
     var st = statusOf(id);
     if (!st) return;
     dueOpen = id;
-    $('dueTitle').textContent = st.sv.name;
+    $('dueTitle').textContent = st.name;
     var badge = $('dueBadge'); badge.textContent = dueText(st); badge.className = 'badge s-' + st.state;
     var dl = $('dueDl'); dl.textContent = '';
-    [['Interval', 'every ' + st.sv.hours + ' h'],
+    [['Interval', fmtEvery(st.every)],
      ['Last done at', st.last === null ? 'no record yet' : fmtH(st.last) + ' h'],
      ['Due at', st.dueAt === null ? '--' : fmtH(st.dueAt) + ' h']].forEach(function (row) {
       var d = el('div'); d.appendChild(el('dt', null, row[0])); d.appendChild(el('dd', null, row[1])); dl.appendChild(d);
@@ -246,8 +274,18 @@
     var fs = $('dueStart');
     fs.hidden = !st.fromStart;
     if (st.fromStart) fs.textContent = 'Counting from your start at ' + fmtH(st.start) + ' h. Tap to change.';
-    $('dueCount').textContent = '(' + S.items.filter(function (it) { return it.every === st.sv.hours; }).length + ')';
-    var box = $('dueList'); box.textContent = ''; box.appendChild(serviceList(st.sv));
+    var isSvc = st.kind === 'service';
+    $('dueLog').textContent = isSvc ? 'Log this service' : 'Log this';
+    $('ivForm').hidden = !isSvc; $('dueKtm').hidden = !isSvc; $('dueRem').hidden = isSvc;
+    $('ivErr').hidden = true;
+    var box = $('dueList'); box.textContent = '';
+    if (isSvc) {
+      $('ivHours').value = st.every;
+      $('ivHours').max = st.ktm;
+      $('ivKtm').textContent = 'KTM\u2019s manual: ' + fmtEvery(st.ktm) + '. Yours can be the same or shorter, never longer. Source: ' + S.source + '.';
+      $('dueCount').textContent = '(' + S.items.filter(function (it) { return it.every === st.sv.hours; }).length + ')';
+      box.appendChild(serviceList(st.sv));
+    }
     openDialog($('dueSheet'));
     $('dueSheet').scrollTop = 0;
   }
@@ -256,6 +294,7 @@
     if (e.type === 'service') {
       var names = S.services.filter(function (s) { return (e.services || []).indexOf(s.id) >= 0; })
         .map(function (s) { return s.name; });
+      if (e.reminder) names.push(e.rname || 'Reminder');
       if (e.other) names.push(e.other);
       return names.join(' + ') || 'Service';
     }
@@ -309,7 +348,7 @@
     $('src').textContent = 'From the ' + S.source + '. Intervals can change; a dealer has the newest schedule.';
     Array.prototype.forEach.call(document.querySelectorAll('p .wr'), function (n) { n.innerHTML = WRENCH; });
   }
-  function renderAll() { renderTop(); renderHistory(); }
+  function renderAll() { renderTop(); renderHistory(); renderReminders(); }
 
   /* ---------- small helpers: toast and ask ---------- */
   var toastTimer;
@@ -346,13 +385,16 @@
   var editing = null; /* {type, id} */
   function buildServiceTicks() {
     var box = $('fServices');
-    S.services.map(function (sv) { return [sv.id, sv.name]; }).concat([['other', 'Other']]).forEach(function (o) {
-      var lab = el('label', 'tick');
-      var rb = el('input'); rb.type = 'radio'; rb.name = 'svc'; rb.value = o[0];
-      lab.appendChild(rb);
-      lab.appendChild(el('span', null, o[1]));
-      box.appendChild(lab);
-    });
+    box.textContent = '';
+    S.services.map(function (sv) { return [sv.id, sv.name]; })
+      .concat((state.reminders || []).map(function (r) { return ['r:' + r.id, r.name]; }))
+      .concat([['other', 'Other']]).forEach(function (o) {
+        var lab = el('label', 'tick');
+        var rb = el('input'); rb.type = 'radio'; rb.name = 'svc'; rb.value = o[0];
+        lab.appendChild(rb);
+        lab.appendChild(el('span', null, o[1]));
+        box.appendChild(lab);
+      });
   }
   function pickedService() {
     var r = document.querySelector('#fServices input:checked');
@@ -386,13 +428,18 @@
     $('whereLabel').textContent = type === 'part' ? 'Where bought' : 'Where';
     $('fDate').value = entry ? entry.date : today();
     $('fHours').value = entry && isNum(entry.hours) ? entry.hours : '';
+    buildServiceTicks();
     var want = pick || '';
-    if (entry && type === 'service') {
+    if (entry && type === 'service' && entry.reminder) {
+      /* a reminder that was removed since: keep its name as words under Other */
+      var still = (state.reminders || []).some(function (r) { return r.id === entry.reminder; });
+      want = still ? 'r:' + entry.reminder : 'other';
+    } else if (entry && type === 'service') {
       /* an older entry may hold more than one service: the biggest one covers the rest */
       want = (entry.services || []).slice().sort(function (a, b) { return b - a; })[0] || (entry.other ? 'other' : '');
     }
     Array.prototype.forEach.call(document.querySelectorAll('#fServices input'), function (rb) { rb.checked = rb.value === want; });
-    $('fOther').value = entry && want === 'other' ? entry.other : '';
+    $('fOther').value = entry && want === 'other' ? (entry.other || entry.rname || '') : '';
     showOther();
     $('fPart').value = entry && entry.part ? entry.part : '';
     $('fWhere').value = entry && entry.where ? entry.where : '';
@@ -422,8 +469,10 @@
     if (type === 'service') {
       var pick = pickedService();
       if (!pick) return fail('Pick which service was done.', null);
-      o.services = pick === 'other' ? [] : [pick];
+      var rem = pick.indexOf('r:') === 0 ? (state.reminders || []).filter(function (r) { return 'r:' + r.id === pick; })[0] : null;
+      o.services = pick === 'other' || rem ? [] : [pick];
       o.other = pick === 'other' ? $('fOther').value.trim() : '';
+      if (rem) { o.reminder = rem.id; o.rname = rem.name; }
       if (pick === 'other' && !o.other) return fail('Say what was done.', $('fOther'));
     }
     if (type === 'ride') o.where = $('fWhere').value.trim();
@@ -490,13 +539,69 @@
     if (save()) { closeDialog($('hoursSheet')); if (dueOpen && $('dueSheet').open) openDue(dueOpen); renderAll(); toast(msg); }
   }
 
+  /* ---------- this phone's own intervals and reminders ---------- */
+  function saveInterval() {
+    var st = statusOf(dueOpen);
+    if (!st || st.kind !== 'service') return;
+    var raw = $('ivHours').value.trim(), v = Number(raw), e = $('ivErr');
+    function bad(msg) { e.textContent = msg; e.hidden = false; $('ivHours').focus(); }
+    if (raw === '' || !isFinite(v) || v < 1) return bad('Enter a number of hours, 1 or more.');
+    v = r1(v);
+    if (v > st.ktm) return bad('KTM\u2019s manual says ' + fmtEvery(st.ktm) + '. Yours can be the same or shorter, not longer.');
+    if (!state.intervals) state.intervals = {};
+    if (v === st.ktm) delete state.intervals[st.key]; else state.intervals[st.key] = v;
+    if (save()) { renderAll(); openDue(dueOpen); toast(v === st.ktm ? 'Back to KTM\u2019s ' + fmtEvery(st.ktm) + '.' : 'Now ' + fmtEvery(v) + ' on this phone.'); }
+  }
+  var remEditing = null;
+  function renderReminders() {
+    var ul = $('remList'); ul.textContent = '';
+    (state.reminders || []).forEach(function (r) {
+      var li = el('li'); var b = el('button', 'remrow'); b.type = 'button'; b.dataset.rem = r.id;
+      b.appendChild(el('span', 'txt', r.name)); b.appendChild(el('span', 'side', fmtEvery(r.hours)));
+      li.appendChild(b); ul.appendChild(li);
+    });
+    $('remAdd').hidden = (state.reminders || []).length >= MAX_REMINDERS;
+  }
+  function openReminder(id) {
+    var r = id ? (state.reminders || []).filter(function (x) { return x.id === id; })[0] : null;
+    remEditing = r ? r.id : null;
+    $('remTitle').textContent = r ? 'Edit reminder' : 'Add a reminder';
+    $('remName').value = r ? r.name : '';
+    $('remHours').value = r ? r.hours : '';
+    $('remDel').hidden = !r;
+    $('remErr').hidden = true;
+    openDialog($('remSheet'));
+  }
+  function saveReminder() {
+    var name = $('remName').value.trim().slice(0, 40), raw = $('remHours').value.trim(), h = Number(raw), e = $('remErr');
+    function bad(msg, f) { e.textContent = msg; e.hidden = false; f.focus(); }
+    if (!name) return bad('Give it a name, for example \u201cTop end\u201d.', $('remName'));
+    if (raw === '' || !isFinite(h) || h < 1 || h > 1000) return bad('Enter how many hours between, 1 or more.', $('remHours'));
+    if (!state.reminders) state.reminders = [];
+    if (remEditing) {
+      state.reminders.forEach(function (r) { if (r.id === remEditing) { r.name = name; r.hours = r1(h); } });
+      state.entries.forEach(function (en) { if (en.reminder === remEditing) en.rname = name; });   /* History follows the new name */
+    } else {
+      state.reminders.push({ id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: name, hours: r1(h) });
+    }
+    if (save()) { closeDialog($('remSheet')); if ($('dueSheet').open) openDue(dueOpen); renderAll(); toast(remEditing ? 'Reminder saved.' : 'Reminder added.'); }
+  }
+  function removeReminder() {
+    var id = remEditing;
+    ask('Remove this reminder? What you already logged for it stays in History.', 'Remove').then(function (yes) {
+      if (!yes) return;
+      state.reminders = state.reminders.filter(function (r) { return r.id !== id; });
+      if (save()) { closeDialog($('remSheet')); if ($('dueSheet').open) closeDialog($('dueSheet')); renderAll(); toast('Reminder removed.'); }
+    });
+  }
+
   /* ---------- back up and restore ---------- */
   function isIOS() {
     var ua = navigator.userAgent || '';
     return /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   }
   function backupData() {
-    return { app: 'My Moto Log', format: 1, exported: new Date().toISOString(), name: state.name, bike: state.bike, entries: state.entries };
+    return { app: 'My Moto Log', format: 1, exported: new Date().toISOString(), name: state.name, bike: state.bike, intervals: state.intervals || {}, reminders: state.reminders || [], entries: state.entries };
   }
   function doBackup() {
     var name = 'my-moto-log-backup-' + today() + '.json';
@@ -591,6 +696,16 @@
     var line = ev.target.closest('button[data-due]');
     if (line) openDue(line.dataset.due);
   });
+  /* an error message goes away as soon as the field is typed in again */
+  [['remName', 'remErr'], ['remHours', 'remErr'], ['ivHours', 'ivErr'], ['hReading', 'hErr']].forEach(function (pair) {
+    $(pair[0]).addEventListener('input', function () { $(pair[1]).hidden = true; });
+  });
+  $('ivForm').addEventListener('submit', function (ev) { ev.preventDefault(); saveInterval(); });
+  $('remAdd').addEventListener('click', function () { openReminder(null); });
+  $('remList').addEventListener('click', function (ev) { var b = ev.target.closest('button[data-rem]'); if (b) openReminder(b.dataset.rem); });
+  $('remEdit').addEventListener('click', function () { openReminder(String(dueOpen).slice(2)); });
+  $('remForm').addEventListener('submit', function (ev) { ev.preventDefault(); saveReminder(); });
+  $('remDel').addEventListener('click', removeReminder);
   $('dueLog').addEventListener('click', function () {
     closeDialog($('dueSheet'));
     openSheet('service', null, dueOpen);

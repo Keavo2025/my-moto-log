@@ -144,9 +144,26 @@
   <dl class="duedl" id="dueDl"></dl>
   <button type="button" class="fromstart" id="dueStart" hidden></button>
   <button type="button" class="btn" id="dueLog">Log this service</button>
-  <h3 class="listhead">KTM's checklist <span class="count" id="dueCount"></span></h3>
-  <div id="dueList"></div>
-  <p class="note"><span class="wr" aria-hidden="true"></span> = KTM's manual says have a workshop do it. A 40-hour service covers the 20 and the 10. A 20-hour service covers the 10.</p>
+  <form id="ivForm" class="iv" novalidate>
+    <label class="f" for="ivHours">How often you do it</label>
+    <div class="ivrow">
+      <span>every</span>
+      <input type="number" id="ivHours" inputmode="decimal" step="0.5" min="1" aria-describedby="ivKtm">
+      <span>hours</span>
+      <button type="submit" class="btn small" id="ivSave">Set</button>
+    </div>
+    <p class="err" id="ivErr" role="alert" hidden></p>
+    <p class="note" id="ivKtm"></p>
+  </form>
+  <div id="dueRem" hidden>
+    <button type="button" class="btn ghost" id="remEdit">Edit or remove this reminder</button>
+    <p class="note">Your own reminder. It is not from the manual.</p>
+  </div>
+  <div id="dueKtm">
+    <h3 class="listhead">KTM's checklist <span class="count" id="dueCount"></span></h3>
+    <div id="dueList"></div>
+    <p class="note"><span class="wr" aria-hidden="true"></span> = KTM's manual says have a workshop do it. A 40-hour service covers the 20 and the 10. A 20-hour service covers the 10.</p>
+  </div>
 </dialog>
 
 <!-- the rest of the manual, and back up / restore -->
@@ -169,6 +186,10 @@
   <p class="sand" id="sand"></p>
   <p class="note"><span class="wr" aria-hidden="true"></span> = KTM's manual says have a workshop do it.</p>
   <p class="note" id="src"></p>
+  <h3 class="listhead">Your reminders</h3>
+  <p class="note">Your own, on this phone only. They show under Next due and count the same way as the services.</p>
+  <ul class="remlist" id="remList"></ul>
+  <button type="button" class="btn ghost" id="remAdd">Add a reminder</button>
   <h3 class="listhead">Back up</h3>
   <p class="note">The log lives only on this phone. Back up saves it as a file you keep.</p>
   <div class="two">
@@ -176,6 +197,27 @@
     <button type="button" class="btn ghost" id="restore">Restore</button>
   </div>
   <input type="file" id="file" accept=".json,application/json" hidden>
+</dialog>
+
+<!-- this phone's own reminder -->
+<dialog id="remSheet" class="sheet" aria-labelledby="remTitle">
+  <form id="remForm" method="dialog" novalidate>
+    <div class="sheethead">
+      <h2 id="remTitle">Add a reminder</h2>
+      <button type="button" class="x" data-close aria-label="Close">&times;</button>
+    </div>
+    <label class="f">Name
+      <input type="text" id="remName" maxlength="40" autocomplete="off" placeholder="Top end">
+    </label>
+    <label class="f">Every how many hours
+      <input type="number" id="remHours" inputmode="decimal" step="0.5" min="1" placeholder="15">
+    </label>
+    <p class="err" id="remErr" role="alert" hidden></p>
+    <div class="two">
+      <button type="submit" class="btn" id="remSave">Save</button>
+      <button type="button" class="btn danger" id="remDel" hidden>Remove</button>
+    </div>
+  </form>
 </dialog>
 
 <dialog id="ask" class="ask" aria-labelledby="askMsg">
