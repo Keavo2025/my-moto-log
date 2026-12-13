@@ -17,8 +17,11 @@
 <body class="log">
 
 <header class="top">
+  <h1 class="title">
+    <label><span class="sr">Name on this phone (tap to edit)</span><input id="who" type="text" maxlength="30" placeholder="My" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done"></label><span id="titleRest"> Moto Log</span>
+  </h1>
   <label class="bike">
-    <span class="sr">Bike name (tap to edit)</span>
+    <span class="sr">Bike (tap to edit)</span>
     <input id="bike" type="text" maxlength="60" autocomplete="off" spellcheck="false" enterkeyhint="done">
   </label>
   <div class="stats">
@@ -53,39 +56,7 @@
     </div>
     <ul class="hist" id="hist"></ul>
     <p class="empty" id="histEmpty" hidden></p>
-  </section>
-
-  <section aria-labelledby="hDue">
-    <div class="shead"><h2 id="hDue">Due next</h2></div>
-    <div id="due"></div>
-    <p class="note"><span class="wr" aria-hidden="true"></span> = KTM's manual says have a workshop do it. A 40-hour service covers the 20 and the 10. A 20-hour service covers the 10.</p>
-  </section>
-
-  <section aria-labelledby="hRef">
-    <div class="shead"><h2 id="hRef">Also in the manual</h2></div>
-    <details class="card">
-      <summary>After every race <span class="count" id="raceCount"></span></summary>
-      <ul class="check" id="race"></ul>
-    </details>
-    <details class="card">
-      <summary>By the calendar</summary>
-      <h3>Every 12 months</h3>
-      <ul class="check" id="yearly"></ul>
-      <h3>Every 48 months</h3>
-      <ul class="check" id="four"></ul>
-    </details>
-    <p class="sand" id="sand"></p>
-    <p class="note" id="src"></p>
-  </section>
-
-  <section aria-labelledby="hBack">
-    <div class="shead"><h2 id="hBack">Back up</h2></div>
-    <p class="note">The log lives only on this phone. Back up saves it as a file you keep.</p>
-    <div class="two">
-      <button type="button" class="btn" id="backup">Back up</button>
-      <button type="button" class="btn ghost" id="restore">Restore</button>
-    </div>
-    <input type="file" id="file" accept=".json,application/json" hidden>
+    <button type="button" class="morebtn" id="moreBtn">Manual &amp; backup</button>
   </section>
 </main>
 
@@ -95,11 +66,12 @@
   <button type="button" data-add="part"><span aria-hidden="true">+</span> Part</button>
 </nav>
 
+<!-- add / edit an entry -->
 <dialog id="sheet" class="sheet" aria-labelledby="sheetTitle">
   <form id="form" method="dialog" novalidate>
     <div class="sheethead">
       <h2 id="sheetTitle">Add</h2>
-      <button type="button" class="x" id="cancel" aria-label="Close">&times;</button>
+      <button type="button" class="x" data-close aria-label="Close">&times;</button>
     </div>
 
     <label class="f">Date
@@ -112,10 +84,9 @@
     </label>
 
     <fieldset class="f" data-for="service">
-      <legend>What was done</legend>
+      <legend>Which service</legend>
       <div id="fServices"></div>
-      <label class="tick"><input type="checkbox" id="fOtherOn"><span>Other</span></label>
-      <input type="text" id="fOther" maxlength="120" placeholder="What else was done" hidden>
+      <input type="text" id="fOther" maxlength="120" placeholder="What was done" aria-label="What was done" hidden>
     </fieldset>
 
     <label class="f" data-for="part">Part
@@ -141,6 +112,49 @@
       <button type="button" class="btn danger" id="del" hidden>Delete</button>
     </div>
   </form>
+</dialog>
+
+<!-- one service: when it is due and KTM's checklist -->
+<dialog id="dueSheet" class="sheet" aria-labelledby="dueTitle">
+  <div class="sheethead">
+    <h2 id="dueTitle"></h2>
+    <button type="button" class="x" data-close aria-label="Close">&times;</button>
+  </div>
+  <p class="badge" id="dueBadge"></p>
+  <dl class="duedl" id="dueDl"></dl>
+  <button type="button" class="btn" id="dueLog">Log this service</button>
+  <h3 class="listhead">KTM's checklist <span class="count" id="dueCount"></span></h3>
+  <div id="dueList"></div>
+  <p class="note"><span class="wr" aria-hidden="true"></span> = KTM's manual says have a workshop do it. A 40-hour service covers the 20 and the 10. A 20-hour service covers the 10.</p>
+</dialog>
+
+<!-- the rest of the manual, and back up / restore -->
+<dialog id="more" class="sheet" aria-labelledby="moreTitle">
+  <div class="sheethead">
+    <h2 id="moreTitle">Manual &amp; backup</h2>
+    <button type="button" class="x" data-close aria-label="Close">&times;</button>
+  </div>
+  <details class="card">
+    <summary>After every race <span class="count" id="raceCount"></span></summary>
+    <ul class="check" id="race"></ul>
+  </details>
+  <details class="card">
+    <summary>By the calendar</summary>
+    <h3>Every 12 months</h3>
+    <ul class="check" id="yearly"></ul>
+    <h3>Every 48 months</h3>
+    <ul class="check" id="four"></ul>
+  </details>
+  <p class="sand" id="sand"></p>
+  <p class="note"><span class="wr" aria-hidden="true"></span> = KTM's manual says have a workshop do it.</p>
+  <p class="note" id="src"></p>
+  <h3 class="listhead">Back up</h3>
+  <p class="note">The log lives only on this phone. Back up saves it as a file you keep.</p>
+  <div class="two">
+    <button type="button" class="btn" id="backup">Back up</button>
+    <button type="button" class="btn ghost" id="restore">Restore</button>
+  </div>
+  <input type="file" id="file" accept=".json,application/json" hidden>
 </dialog>
 
 <dialog id="ask" class="ask" aria-labelledby="askMsg">

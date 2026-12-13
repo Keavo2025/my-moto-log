@@ -60,10 +60,20 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action
   padding: calc(14px + env(safe-area-inset-top)) 18px 16px;
   border-bottom: 6px solid var(--orange);
 }
-.bike { display: block; }
+.title { position: relative; margin: 0; display: flex; align-items: baseline; font-size: 25px; line-height: 1.15; font-weight: 800; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; }
+.title input {
+  background: transparent; border: 0; border-bottom: 1px dashed #555; border-radius: 0; padding: 2px 0; margin: 0;
+  font: inherit; letter-spacing: inherit; color: var(--orange); min-width: 1ch; max-width: 62vw;
+}
+.title input::placeholder { color: #fff; opacity: 1; }
+.title input:focus { outline: none; border-bottom: 1px solid var(--orange); }
+.title input:focus::placeholder { color: #777; }
+#titleRest { white-space: pre; }
+.measure { position: absolute; left: -9999px; top: 0; visibility: hidden; white-space: pre; }
+.bike { display: block; margin-top: 4px; }
 .bike input {
   width: 100%; background: transparent; border: 0; border-bottom: 1px dashed #555; border-radius: 0;
-  color: #fff; font-size: 17px; font-weight: 700; padding: 6px 0;
+  color: #d8d2c7; font-size: 15px; font-weight: 600; padding: 6px 0;
 }
 .bike input:focus { outline: none; border-bottom: 1px solid var(--orange); }
 .stats { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 8px 12px; margin-top: 14px; }
@@ -75,12 +85,18 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action
 .spent { text-align: right; padding-bottom: 5px; }
 .spent .v { display: block; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .nextk { color: #b9b3a8; margin-top: 16px; }
-.next li {
-  display: flex; justify-content: space-between; gap: 10px;
-  padding: 8px 0; border-top: 1px solid #2a2a2a; font-size: 15px;
-}
+.next li { border-top: 1px solid #2a2a2a; }
 .next li:first-child { border-top: 0; }
-.next .n { font-weight: 600; }
+.line {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 6px 0;
+  background: none; border: 0; color: #fff; font-size: 15px; text-align: left;
+}
+.next .n { font-weight: 600; flex: 1; }
+.chev { color: #8d877d; font-size: 22px; line-height: 1; margin-top: -3px; }
+.logit {
+  display: block; min-height: 34px; margin: -4px 0 8px; padding: 0; background: none; border: 0; text-align: left;
+  color: var(--orange); font-size: 13.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px;
+}
 .next .d { font-variant-numeric: tabular-nums; color: #d8d2c7; white-space: nowrap; }
 .next .s-over .d { color: #ff8a70; font-weight: 800; }
 .next .s-now .d { color: var(--orange); font-weight: 800; }
@@ -129,19 +145,21 @@ section { margin-top: 26px; }
 
 /* cards */
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 10px; }
-.due { border-left: 6px solid var(--line); }
-.due.s-ok { border-left-color: var(--green); }
-.due.s-now { border-left-color: var(--orange); }
-.due.s-over { border-left-color: var(--red); }
-.duehead { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.duehead h3 { font-size: 18px; font-weight: 800; }
 .badge { font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
-.s-ok .badge { color: var(--green); }
-.s-over .badge { color: var(--red); }
-.s-none .badge { color: var(--muted); font-weight: 600; }
-.due dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 4px; }
-.due dt { font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
-.due dd { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.badge.s-ok { color: var(--green); }
+.badge.s-over { color: var(--red); }
+.badge.s-none { color: var(--muted); font-weight: 600; }
+#dueBadge { font-size: 17px; }
+.duedl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 16px; padding: 12px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+.duedl dt { font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.duedl dd { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+#dueLog { width: 100%; }
+.listhead { font-size: 17px; font-weight: 800; margin: 22px 0 2px; }
+#dueList { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 4px 14px 8px; margin-top: 8px; }
+.morebtn {
+  display: block; margin: 18px auto 0; min-height: 40px; padding: 0 18px;
+  background: transparent; border: 1.5px solid var(--ink); border-radius: 999px; font-size: 13px; font-weight: 700;
+}
 details > summary {
   cursor: pointer; font-weight: 700; padding: 10px 0 2px; min-height: 44px; display: flex; align-items: center; gap: 6px;
   list-style: none;
@@ -152,7 +170,7 @@ details[open] > summary::before { content: "\2212"; }
 details.card > summary { padding: 0; }
 .count { color: var(--muted); font-weight: 600; }
 .plus { font-size: 14px; font-weight: 700; margin-top: 8px; }
-details h3 { font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: 14px 0 4px; }
+details h3, #dueList h3 { font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin: 14px 0 4px; }
 .check li { padding: 7px 0; border-top: 1px solid #eee8de; font-size: 14.5px; }
 .check li:first-child { border-top: 0; }
 .wr { display: inline-block; width: 15px; height: 15px; margin-left: 5px; vertical-align: -2px; }
@@ -227,3 +245,5 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
 .two:has(.btn[hidden]) .btn { grid-column: 1 / -1; }
+#more .card:first-of-type { margin-top: 8px; }
+@media (max-width: 370px) { .shead h2 { font-size: 20px; } .chips button { padding: 0 9px; } }
