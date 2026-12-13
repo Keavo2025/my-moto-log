@@ -1,6 +1,6 @@
 {
-  "name": "My Moto Log",
-  "short_name": "My Moto Log",
+  "name": "TKM",
+  "short_name": "TKM",
   "description": "A simple log and maintenance record for one dirt bike. Everything stays on this phone.",
   "start_url": "./index.html",
   "scope": "./",

@@ -134,7 +134,7 @@
   </form>
 </dialog>
 
-<!-- one service: when it is due and KTM's checklist -->
+<!-- one service: when it is due and the maker's checklist -->
 <dialog id="dueSheet" class="sheet" aria-labelledby="dueTitle">
   <div class="sheethead">
     <h2 id="dueTitle"></h2>
@@ -148,21 +148,21 @@
     <label class="f" for="ivHours">How often you do it</label>
     <div class="ivrow">
       <span>every</span>
-      <input type="number" id="ivHours" inputmode="decimal" step="0.5" min="1" aria-describedby="ivKtm">
+      <input type="number" id="ivHours" inputmode="decimal" step="0.5" min="1" aria-describedby="ivMaker">
       <span>hours</span>
       <button type="submit" class="btn small" id="ivSave">Set</button>
     </div>
     <p class="err" id="ivErr" role="alert" hidden></p>
-    <p class="note" id="ivKtm"></p>
+    <p class="note" id="ivMaker"></p>
   </form>
   <div id="dueRem" hidden>
     <button type="button" class="btn ghost" id="remEdit">Edit or remove this reminder</button>
     <p class="note">Your own reminder. It is not from the manual.</p>
   </div>
-  <div id="dueKtm">
-    <h3 class="listhead">KTM's checklist <span class="count" id="dueCount"></span></h3>
+  <div id="dueMaker">
+    <h3 class="listhead"><span data-maker>{maker}'s checklist </span><span class="count" id="dueCount"></span></h3>
     <div id="dueList"></div>
-    <p class="note"><span class="wr" aria-hidden="true"></span> = KTM's manual says have a workshop do it. A 40-hour service covers the 20 and the 10. A 20-hour service covers the 10.</p>
+    <p class="note"><span class="wr" aria-hidden="true"></span><span data-maker> = {maker}'s manual says have a workshop do it. A 40-hour service covers the 20 and the 10. A 20-hour service covers the 10.</span></p>
   </div>
 </dialog>
 
@@ -184,7 +184,7 @@
     <ul class="check" id="four"></ul>
   </details>
   <p class="sand" id="sand"></p>
-  <p class="note"><span class="wr" aria-hidden="true"></span> = KTM's manual says have a workshop do it.</p>
+  <p class="note"><span class="wr" aria-hidden="true"></span><span data-maker> = {maker}'s manual says have a workshop do it.</span></p>
   <p class="note" id="src"></p>
   <h3 class="listhead">Your reminders</h3>
   <p class="note">Your own, on this phone only. They show under Next due and count the same way as the services.</p>
@@ -230,7 +230,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="schedule.js"></script>
-<script src="app.js"></script>
+<script src="settings.js"></script>
+<script src="log.js"></script>
 </body>
 </html>
