@@ -17,9 +17,12 @@
 <body class="log">
 
 <header class="top">
+  <div class="titlerow">
   <h1 class="title">
     <label><span class="sr">Name on this phone (tap to edit)</span><input id="who" type="text" maxlength="30" placeholder="My" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="done"></label><span id="titleRest"> Moto Log</span>
   </h1>
+  <div class="pill" id="pill" role="group" aria-label="Which bike" hidden></div>
+  </div>
   <label class="bike">
     <span class="sr">Bike (tap to edit)</span>
     <input id="bike" type="text" maxlength="60" autocomplete="off" spellcheck="false" enterkeyhint="done">
@@ -162,7 +165,7 @@
   <div id="dueMaker">
     <h3 class="listhead"><span data-maker>{maker}'s checklist </span><span class="count" id="dueCount"></span></h3>
     <div id="dueList"></div>
-    <p class="note"><span class="wr" aria-hidden="true"></span><span data-maker> = {maker}'s manual says have a workshop do it. A 40-hour service covers the 20 and the 10. A 20-hour service covers the 10.</span></p>
+    <p class="note"><span class="wr" aria-hidden="true"></span><span data-maker> = {maker}'s manual says have a workshop do it. {covers}</span></p>
   </div>
 </dialog>
 
@@ -172,7 +175,7 @@
     <h2 id="moreTitle">Manual &amp; backup</h2>
     <button type="button" class="x" data-close aria-label="Close">&times;</button>
   </div>
-  <details class="card">
+  <details class="card" id="raceCard">
     <summary>After every race <span class="count" id="raceCount"></span></summary>
     <ul class="check" id="race"></ul>
   </details>

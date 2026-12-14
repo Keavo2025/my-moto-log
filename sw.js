@@ -6,7 +6,7 @@
 
    This copy's offline stores all start with its own prefix (settings.js). It only ever removes its own. */
 importScripts('settings.js');
-var VERSION = 'v4';
+var VERSION = 'v5';
 var PREFIX = self.MML_SETTINGS.cachePrefix;
 var CACHE = PREFIX + VERSION;
 var FILES = [

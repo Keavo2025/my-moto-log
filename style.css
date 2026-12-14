@@ -25,7 +25,7 @@ html:has(.landing) { background: var(--orange); }
   overflow: hidden;
 }
 .landing { display: flex; flex-direction: column; align-items: center; justify-content: center; padding-bottom: 12vh; --w: min(86vw, 400px); }
-.mark { display: block; width: var(--w); height: auto; margin-bottom: calc(var(--w) * 0.11); }   /* the TKM monogram */
+.mark { display: block; width: var(--w); height: auto; margin-bottom: calc(var(--w) * 0.11); }   /* the family's letters */
 .wheel {
   display: block; width: calc(var(--w) * 0.36); aspect-ratio: 1;   /* wheel = 36% of the lettering's width */
   border-radius: 50%;
@@ -69,6 +69,20 @@ button { cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action
 .title input:focus { outline: none; border-bottom: 1px solid var(--orange); }
 .title input:focus::placeholder { color: #777; }
 #titleRest { white-space: pre; }
+/* the bike pill, top right. Shown only when this copy has more than one bike. */
+.titlerow { display: flex; align-items: center; gap: 10px; }
+.titlerow .title { flex: 1 1 auto; min-width: 0; }
+.titlerow.has-pill .title { font-size: clamp(20px, 6.1vw, 25px); }   /* the title makes room for the pill on a narrow phone */
+.titlerow.has-pill .title input { max-width: 44vw; }
+.pill { flex: none; display: flex; border: 2px solid var(--orange); border-radius: 999px; overflow: hidden; }
+.pill[hidden] { display: none; }
+.pill button {
+  appearance: none; border: 0; background: transparent; color: #fff; font: inherit; font-size: 15px; font-weight: 800;
+  font-variant-numeric: tabular-nums; min-width: 46px; min-height: 36px; padding: 0 10px; cursor: pointer;
+}
+.pill button + button { border-left: 2px solid var(--orange); }
+.pill button[aria-pressed="true"] { background: var(--orange); color: var(--ink); }
+.pill button:focus-visible { outline: 3px solid #fff; outline-offset: -3px; }
 .measure { position: absolute; left: -9999px; top: 0; visibility: hidden; white-space: pre; }
 .bike { display: block; margin-top: 4px; }
 .bike input {

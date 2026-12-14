@@ -7,9 +7,16 @@
   (function () { var m = document.querySelector('meta[name="apple-mobile-web-app-title"]'); if (m && FAM && FAM.letters) m.setAttribute('content', FAM.letters); })();
           /* this family's settings (settings.js) */
   var KEY = FAM.storageKey;
-  var DEFAULT_BIKE = FAM.bike;
-  var MAKER = FAM.maker;
-  var S = FAM.schedule;
+  /* THE BIKES. One bike (settings.js has bike / maker / schedule at the top, or a "bikes" list of one):
+     no pill, and the saved log has the same shape it always had.
+     More than one ("bikes" list): the pill shows, and each bike keeps its own log inside the one saved record. */
+  var BIKES = Array.isArray(FAM.bikes) && FAM.bikes.length ? FAM.bikes
+    : [{ id: '', pill: '', bike: FAM.bike, maker: FAM.maker, schedule: FAM.schedule }];
+  var MULTI = BIKES.length > 1;
+  var cur, DEFAULT_BIKE, MAKER, S;   /* the bike in use: its settings, default bike line, maker word and schedule */
+  function useBike(b) { cur = b; DEFAULT_BIKE = b.bike; MAKER = b.maker; S = b.schedule; }
+  function bikeById(id) { return BIKES.filter(function (b) { return b.id === id; })[0] || null; }
+  useBike(BIKES[0]);
   var MAX_REMINDERS = 8;
   var TYPES = { service: 'Service', ride: 'Ride', part: 'Part', hours: 'Hours' };
   var WRENCH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.2 5.2L3 18l3 3 6.5-6.5a4 4 0 0 0 5.2-5.2l-2.4 2.4-2.1-.7-.7-2.1z"/></svg>';
@@ -96,23 +103,56 @@
     out.entries.forEach(function (e) { if (e.start) { if (seenStart) delete e.start; seenStart = true; } });
     return out;
   }
-  function load() {
-    try {
-      var raw = localStorage.getItem(KEY);
-      if (raw) {
-        var parsed = JSON.parse(raw);
-        var d = cleanLog(parsed);
-        if (d) { d.tipSeen = !!parsed.tipSeen; return d; }
-      }
-    } catch (e) { /* fall through to a blank log */ }
-    return blank();
+  /* ---- more than one bike: the saved record is {version: 2, name, tipSeen, current, bikes: {id: that bike's log}} ---- */
+  function bikeLog(d) { return { bike: d.bike, intervals: d.intervals, reminders: d.reminders, entries: d.entries }; }
+  function eachBike(fn) { var keep = cur; BIKES.forEach(function (b) { useBike(b); fn(b); }); useBike(keep); }
+  function blankAll() {
+    var out = { version: 2, name: '', tipSeen: false, current: BIKES[0].id, bikes: {} };
+    eachBike(function (b) { out.bikes[b.id] = bikeLog(blank()); });
+    return out;
   }
-  var state = load();
+  /* checks a saved record or a backup that holds several bikes; null if it holds none of this copy's bikes */
+  function cleanAll(raw) {
+    if (!raw || !raw.bikes || typeof raw.bikes !== 'object') return null;
+    var out = blankAll(), any = false;
+    out.name = String(raw.name || '').trim().slice(0, 30);
+    if (bikeById(String(raw.current))) out.current = String(raw.current);
+    eachBike(function (b) {
+      var d = cleanLog(raw.bikes[b.id]);     /* each bike is checked against its own schedule */
+      if (d) { any = true; out.bikes[b.id] = bikeLog(d); }
+    });
+    return any ? out : null;
+  }
+  function load() {
+    var parsed = null;
+    try { var raw = localStorage.getItem(KEY); if (raw) parsed = JSON.parse(raw); } catch (e) { parsed = null; }
+    try {
+      if (!MULTI) {
+        var d = parsed ? cleanLog(parsed) : null;
+        if (d) { d.tipSeen = !!parsed.tipSeen; return d; }
+        return blank();
+      }
+      var all = parsed ? cleanAll(parsed) : null;
+      if (!all && parsed && Array.isArray(parsed.entries)) {
+        /* a log saved when this copy had one bike: it becomes the first bike's log, nothing is lost */
+        var one = cleanLog(parsed);
+        if (one) { all = blankAll(); all.name = one.name; all.bikes[BIKES[0].id] = bikeLog(one); }
+      }
+      if (all) { all.tipSeen = !!parsed.tipSeen; return all; }
+    } catch (e) { /* fall through to a blank log */ }
+    return MULTI ? blankAll() : blank();
+  }
+  /* root: what is saved on the phone. state: the log of the bike in use. With one bike they are the same thing. */
+  var root = load();
+  var state = root;
+  if (MULTI) { useBike(bikeById(root.current) || BIKES[0]); state = root.bikes[cur.id]; }
+  /* a saved message names the bike when there is more than one: "Saved to the <pill>." */
+  function named(msg, prep) { return MULTI ? msg.replace(/\.$/, '') + ' ' + prep + ' the ' + cur.pill + '.' : msg; }
   var filter = 'all';
   var askedPersist = false;
 
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(state)); }
+    try { localStorage.setItem(KEY, JSON.stringify(root)); }
     catch (e) { toast('Could not save on this phone.'); return false; }
     if (!askedPersist && navigator.storage && navigator.storage.persist) {
       askedPersist = true;
@@ -223,7 +263,7 @@
 
   /* the title: a name typed on this phone wins; otherwise this family's own name from settings.js; otherwise 'My' */
   var FAMILY_NAME = String(FAM.name || '').trim().slice(0, 30);
-  function shownName() { return state.name || FAMILY_NAME; }
+  function shownName() { return root.name || FAMILY_NAME; }
   function titleText() { return shownName() ? shownName() + '’s Moto Log' : 'My Moto Log'; }
   function fitWho() {
     var inp = $('who'), m = fitWho.m;
@@ -346,16 +386,61 @@
     empty.textContent = state.entries.length ? 'Nothing of this kind yet.' : 'Nothing logged yet. Tap the hour meter to enter your hours, or use the buttons below.';
   }
 
+  /* "A 40-hour service covers the 20 and the 10. A 20-hour service covers the 10." - built from this bike's schedule */
+  function coversText() {
+    var out = [];
+    S.services.slice().sort(function (a, b) { return b.hours - a.hours; }).forEach(function (big) {
+      var small = S.services.filter(function (x) { return x.hours < big.hours && x.covers.indexOf(big.id) >= 0; })
+        .sort(function (a, b) { return b.hours - a.hours; }).map(function (x) { return x.hours; });
+      if (small.length) out.push((/^(8|11|18)/.test(String(big.hours)) ? 'An ' : 'A ') + big.hours + '-hour service covers the ' + small.join(' and the ') + '.');
+    });
+    return out.join(' ');
+  }
   function renderRef() {
+    ['race', 'yearly', 'four'].forEach(function (id) { $(id).textContent = ''; });
     var race = S.items.filter(function (it) { return it.race; });
     $('raceCount').textContent = '(' + race.length + ')';
+    $('raceCard').hidden = !race.length;      /* a manual with no "after every race" marks shows no such list */
     race.forEach(function (it) { $('race').appendChild(itemLi(it.t, it.shop)); });
     S.yearly.forEach(function (t) { $('yearly').appendChild(itemLi(t, true)); });
     S.fourYearly.forEach(function (t) { $('four').appendChild(itemLi(t, true)); });
-    $('sand').textContent = S.sand;
+    $('sand').textContent = S.sand || '';
+    $('sand').hidden = !S.sand;
     $('src').textContent = 'From the ' + S.source + '. Intervals can change; a dealer has the newest schedule.';
     Array.prototype.forEach.call(document.querySelectorAll('p .wr'), function (n) { n.innerHTML = WRENCH; });
-    Array.prototype.forEach.call(document.querySelectorAll('[data-maker]'), function (n) { n.textContent = n.textContent.replace('{maker}', MAKER); });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-maker]'), function (n) {
+      if (!n.dataset.tpl) n.dataset.tpl = n.textContent;
+      n.textContent = n.dataset.tpl.replace('{maker}', MAKER).replace('{covers}', coversText());
+    });
+  }
+  /* ---------- the bike pill ---------- */
+  function renderPill() {
+    var box = $('pill');
+    box.hidden = !MULTI;
+    box.parentNode.classList.toggle('has-pill', MULTI);
+    if (!MULTI) return;
+    if (!box.firstChild) BIKES.forEach(function (b) {
+      var bt = el('button', null, b.pill); bt.type = 'button'; bt.dataset.bike = b.id;
+      box.appendChild(bt);
+    });
+    Array.prototype.forEach.call(box.querySelectorAll('button'), function (bt) {
+      var on = bt.dataset.bike === cur.id;
+      bt.setAttribute('aria-pressed', on ? 'true' : 'false');
+      bt.setAttribute('aria-label', 'The ' + bt.textContent + (on ? ', in use' : ', switch to it'));
+    });
+  }
+  function switchBike(id) {
+    var b = bikeById(id);
+    if (!MULTI || !b || b === cur) return;
+    /* nothing half-typed is carried across: every sheet is closed, and each one is filled afresh when it opens */
+    Array.prototype.forEach.call(document.querySelectorAll('dialog[open]'), function (d) { closeDialog(d); });
+    editing = null; hmode = null; hentry = null; remEditing = null; dueOpen = null;
+    useBike(b);
+    root.current = b.id;
+    state = root.bikes[b.id];
+    save();
+    renderPill(); renderRef(); buildServiceTicks(); renderAll();
+    toast('Now on the ' + b.pill + '.');
   }
   function renderAll() { renderTop(); renderHistory(); renderReminders(); }
 
@@ -432,7 +517,7 @@
   function openSheet(type, entry, pick) {
     editing = { type: type, id: entry ? entry.id : null, created: entry ? entry.created : null };
     showFor(type);
-    $('sheetTitle').textContent = (entry ? 'Edit ' : 'Add ') + TYPES[type].toLowerCase();
+    $('sheetTitle').textContent = (entry ? 'Edit ' : 'Add ') + TYPES[type].toLowerCase() + (MULTI ? ' \u00b7 the ' + cur.pill : '');
     $('hoursLabel').textContent = type === 'ride' ? 'Hour-meter reading after the ride' : 'Hour-meter reading';
     $('whereLabel').textContent = type === 'part' ? 'Where bought' : 'Where';
     $('fDate').value = entry ? entry.date : today();
@@ -503,7 +588,7 @@
     hmode = mode; hentry = entry || null;
     var last = latestReading(), start = getStart();
     var T = { first: 'Enter your hours', update: 'Update hours', start: 'Change your start', edit: 'Edit hours' };
-    $('hTitle').textContent = T[mode];
+    $('hTitle').textContent = T[mode] + (MULTI ? ' \u00b7 the ' + cur.pill : '');
     $('hLabel').textContent = mode === 'start' ? 'Start reading' : 'Hour-meter reading';
     $('hReading').value = mode === 'start' ? (start === null ? '' : start) : (mode === 'edit' ? entry.hours : '');
     $('hHint').textContent = mode === 'first' ? 'Read it from the bike\u2019s hour meter. Every service counts from here, so nothing is overdue on day one.'
@@ -523,10 +608,10 @@
     var raw = $('hReading').value.trim(), v = Number(raw);
     if (raw === '' || !isFinite(v) || v < 0) return hfail('Enter the reading from the hour meter.');
     v = r1(v);
-    var msg = 'Hours updated.';
+    var msg = named('Hours updated.', 'on');
     if (hmode === 'first') {
       state.entries.push(cleanEntry({ type: 'hours', start: true, date: today(), hours: v, created: Date.now() }));
-      msg = 'Start set at ' + fmtH(v) + ' h.';
+      msg = named('Start set at ' + fmtH(v) + ' h.', 'on');
     } else if (hmode === 'update') {
       var last = latestReading();
       if (v < last) return hfail('The meter cannot go backwards. The last reading was ' + fmtH(last) + ' h.');
@@ -539,7 +624,7 @@
         var first = firstReadingEntry();   /* place the start just before the first reading in the log */
         state.entries.push(cleanEntry({ type: 'hours', start: true, date: first ? first.date : today(), hours: v, created: first ? first.created - 1 : Date.now() }));
       }
-      msg = 'Start set at ' + fmtH(v) + ' h.';
+      msg = named('Start set at ' + fmtH(v) + ' h.', 'on');
     } else {
       var p = prevReading(hentry.date, hentry.created, hentry.id);
       if (p !== null && v < p) return hfail('The meter cannot go backwards. The reading before this one was ' + fmtH(p) + ' h.');
@@ -559,7 +644,7 @@
     if (v > st.book) return bad(MAKER + '\u2019s manual says ' + fmtEvery(st.book) + '. Yours can be the same or shorter, not longer.');
     if (!state.intervals) state.intervals = {};
     if (v === st.book) delete state.intervals[st.key]; else state.intervals[st.key] = v;
-    if (save()) { renderAll(); openDue(dueOpen); toast(v === st.book ? 'Back to ' + MAKER + '\u2019s ' + fmtEvery(st.book) + '.' : 'Now ' + fmtEvery(v) + ' on this phone.'); }
+    if (save()) { renderAll(); openDue(dueOpen); toast(named(v === st.book ? 'Back to ' + MAKER + '\u2019s ' + fmtEvery(st.book) + '.' : 'Now ' + fmtEvery(v) + ' on this phone.', 'for')); }
   }
   var remEditing = null;
   function renderReminders() {
@@ -593,14 +678,14 @@
     } else {
       state.reminders.push({ id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: name, hours: r1(h) });
     }
-    if (save()) { closeDialog($('remSheet')); if ($('dueSheet').open) openDue(dueOpen); renderAll(); toast(remEditing ? 'Reminder saved.' : 'Reminder added.'); }
+    if (save()) { closeDialog($('remSheet')); if ($('dueSheet').open) openDue(dueOpen); renderAll(); toast(remEditing ? named('Reminder saved.', 'on') : named('Reminder added.', 'to')); }
   }
   function removeReminder() {
     var id = remEditing;
     ask('Remove this reminder? What you already logged for it stays in History.', 'Remove').then(function (yes) {
       if (!yes) return;
       state.reminders = state.reminders.filter(function (r) { return r.id !== id; });
-      if (save()) { closeDialog($('remSheet')); if ($('dueSheet').open) closeDialog($('dueSheet')); renderAll(); toast('Reminder removed.'); }
+      if (save()) { closeDialog($('remSheet')); if ($('dueSheet').open) closeDialog($('dueSheet')); renderAll(); toast(named('Reminder removed.', 'from')); }
     });
   }
 
@@ -610,7 +695,16 @@
     return /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   }
   function backupData() {
-    return { app: 'My Moto Log', family: FAM.family, format: 1, exported: new Date().toISOString(), name: state.name, bike: state.bike, intervals: state.intervals || {}, reminders: state.reminders || [], entries: state.entries };
+    if (!MULTI) return { app: 'My Moto Log', family: FAM.family, format: 1, exported: new Date().toISOString(), name: state.name, bike: state.bike, intervals: state.intervals || {}, reminders: state.reminders || [], entries: state.entries };
+    /* one file holds every bike */
+    var out = { app: 'My Moto Log', family: FAM.family, format: 2, exported: new Date().toISOString(), name: root.name, current: root.current, bikes: {} };
+    BIKES.forEach(function (b) { var d = root.bikes[b.id]; out.bikes[b.id] = { bike: d.bike, intervals: d.intervals || {}, reminders: d.reminders || [], entries: d.entries }; });
+    return out;
+  }
+  function countAll(r) { return BIKES.map(function (b) { return r.bikes[b.id].entries.length; }); }
+  function countText(r) {
+    var n = countAll(r), sum = n.reduce(function (a, b) { return a + b; }, 0);
+    return sum + (sum === 1 ? ' entry' : ' entries') + ' (' + BIKES.map(function (b, i) { return 'the ' + b.pill + ': ' + n[i]; }).join(', ') + ')';
   }
   function doBackup() {
     var name = FAM.backupName + '-' + today() + '.json';
@@ -635,33 +729,45 @@
     reader.onerror = function () { toast('Could not read that file.'); };
     reader.onload = function () {
       var d = null, raw = null;
-      try { raw = JSON.parse(String(reader.result)); d = cleanLog(raw); } catch (e) { d = null; }
-      if (!d) { toast('That file is not a My Moto Log backup.'); return; }
+      try { raw = JSON.parse(String(reader.result)); } catch (e) { raw = null; }
+      /* a backup holds one log (entries) or several bikes (bikes) */
+      var isBackup = !!raw && (Array.isArray(raw.entries) || (!!raw.bikes && typeof raw.bikes === 'object'));
+      if (!isBackup) { toast('That file is not a My Moto Log backup.'); return; }
       /* every family's copy stands alone: a backup made by another copy is never loaded here.
          (Backups made before copies were marked carry no family; only the first copy takes those.) */
-      var from = raw && typeof raw.family === 'string' ? raw.family : '';
+      var from = typeof raw.family === 'string' ? raw.family : '';
       if (from ? from !== FAM.family : !FAM.takesUnmarkedBackups) { toast('That backup is from a different Moto Log. Nothing was changed.'); return; }
-      var msg = 'Replace the log on this phone with this backup? The backup has ' + d.entries.length +
+      try { d = MULTI ? cleanAll(raw) : cleanLog(raw); } catch (e) { d = null; }
+      if (!d) { toast('That file is not a My Moto Log backup.'); return; }
+      var msg = MULTI
+        ? 'Replace the log on this phone with this backup? It replaces every bike. The backup has ' + countText(d) + '. This phone has ' + countText(root) + '. This cannot be undone.'
+        : 'Replace the log on this phone with this backup? The backup has ' + d.entries.length +
         (d.entries.length === 1 ? ' entry' : ' entries') + '. This phone has ' + state.entries.length +
         '. This cannot be undone.';
       ask(msg, 'Replace').then(function (yes) {
         if (!yes) return;
-        d.tipSeen = state.tipSeen;
-        state = d;
-        if (save()) { closeDialog($('more')); renderAll(); toast('Log restored.'); }
+        d.tipSeen = root.tipSeen;
+        if (MULTI) { d.current = cur.id; root = d; state = root.bikes[cur.id]; }   /* stay on the bike in view */
+        else { root = d; state = d; }
+        if (save()) { closeDialog($('more')); renderAll(); toast(MULTI ? 'Log restored: ' + BIKES.map(function (b) { return 'the ' + b.pill; }).join(' and ') + '.' : 'Log restored.'); }
       });
     };
     reader.readAsText(file);
   }
 
   /* ---------- wiring ---------- */
+  renderPill();
   buildServiceTicks();
   renderRef();
   renderAll();
+  $('pill').addEventListener('click', function (ev) {
+    var b = ev.target.closest('button[data-bike]');
+    if (b) switchBike(b.dataset.bike);
+  });
 
   $('who').addEventListener('input', fitWho);
   $('who').addEventListener('change', function () {
-    state.name = this.value.trim().slice(0, 30);
+    root.name = this.value.trim().slice(0, 30);
     this.value = shownName();
     save();
     renderTop();
@@ -732,7 +838,7 @@
     ask('Delete this reading? This cannot be undone.', 'Delete').then(function (yes) {
       if (!yes) return;
       state.entries = state.entries.filter(function (x) { return x.id !== id; });
-      if (save()) { closeDialog($('hoursSheet')); renderAll(); toast('Deleted.'); }
+      if (save()) { closeDialog($('hoursSheet')); renderAll(); toast(named('Deleted.', 'from')); }
     });
   });
   $('moreBtn').addEventListener('click', function () { openDialog($('more')); $('more').scrollTop = 0; });
@@ -752,7 +858,7 @@
     if (save()) {
       closeDialog($('sheet'));
       renderAll();
-      toast(editing.id ? 'Saved.' : TYPES[editing.type] + ' added.');
+      toast(named(editing.id ? 'Saved.' : TYPES[editing.type] + ' added.', 'to'));
     }
   });
   $('del').addEventListener('click', function () {
@@ -760,7 +866,7 @@
     ask('Delete this entry? This cannot be undone.', 'Delete').then(function (yes) {
       if (!yes) return;
       state.entries = state.entries.filter(function (x) { return x.id !== id; });
-      if (save()) { closeDialog($('sheet')); renderAll(); toast('Deleted.'); }
+      if (save()) { closeDialog($('sheet')); renderAll(); toast(named('Deleted.', 'from')); }
     });
   });
 
@@ -773,8 +879,8 @@
   });
 
   var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
-  if (isIOS() && !standalone && !state.tipSeen) $('tip').hidden = false;
-  $('tipOk').addEventListener('click', function () { state.tipSeen = true; save(); $('tip').hidden = true; });
+  if (isIOS() && !standalone && !root.tipSeen) $('tip').hidden = false;
+  $('tipOk').addEventListener('click', function () { root.tipSeen = true; save(); $('tip').hidden = true; });
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function () {});
 })();

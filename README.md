@@ -14,6 +14,10 @@ Everything that is specific to one bike is in `settings.js`. Its service interva
 
 Each family has its own copy of the app at its own link. Two files differ between copies. `settings.js` holds the title's name, the landing letters, the bike line, the schedule, and the names that copy uses for what it keeps on the phone. `manifest.webmanifest` holds the label under the home-screen icon. Every other file is the same in every copy. Those names are different for every copy, so two copies never see, change or clear each other's log, offline files or backups. Once a copy is in use, its storage names must never change.
 
+## More than one bike
+
+A copy whose `settings.js` lists more than one bike shows a pill at the top right of the log page. Each bike keeps its own hours, next due, history, parts and cost, own intervals and own reminders; nothing logged on one bike shows on the other. One backup file holds every bike. A copy with one bike shows no pill and keeps its log exactly as before.
+
 ## Releasing a change
 
 Change the `VERSION` line in `sw.js` on every release, however small. Phones take a release as one whole set of files, on the visit after they first see it; without a new `VERSION` they keep the old set.

@@ -1,17 +1,17 @@
 /* My Moto Log - THIS FAMILY'S SETTINGS.
-   Everything that changes from one family's copy to the next is in this one file.
+   Everything that changes from one family's copy to the next is in this file (the icon label is in manifest.webmanifest).
    The other files are the same for every family, so a fix lands for all of them.
-   No person's name goes in here: the title's name is typed on each phone and stays there. */
+   The only person's name in the app's files is the title's first name below. */
 (function (root) {
   root.MML_SETTINGS = {
     family: 'tkm',
 
-    /* the landing page: the letters, drawn as shapes (original lettering, style A "block with a stripe") */
+    /* the landing page: the letters, drawn as flat black shapes (lettering B, drawn to match this family's own picture) */
     /* the title on the home page: "<name>'s Moto Log", shown from the first open with nothing to type.
        A name typed on a phone (tap the title) is kept on that phone and wins over this one. */
     name: 'Tennyson',
     letters: 'TKM',
-    mark: '<svg class="mark" viewBox="0 0 300 100" role="img" aria-label="TKM"><defs><clipPath id="box"><rect x="0" y="0" width="300" height="100"/></clipPath><clipPath id="kbox"><rect x="124" y="0" width="60" height="100"/></clipPath></defs><g fill="none" stroke="#0b0b0b" stroke-width="24" stroke-linejoin="miter" stroke-miterlimit="8" clip-path="url(#box)"><path d="M0 12H84M42 12V100"/><path d="M112 0V100"/><g clip-path="url(#kbox)"><path d="M190 -14L118 62M140 34L186 112"/></g><path d="M212 100V0M288 100V0"/><path d="M214 -12L250 58L286 -12" stroke-width="22"/></g><rect x="0" y="46" width="300" height="6" fill="#ff6a13"/></svg>',
+    mark: '<svg class="mark" viewBox="0 0 300 100" role="img" aria-label="TKM"><path fill="#0b0b0b" fill-rule="evenodd" d="M10.95 0L103.25 0L103.25 24.3L68.95 24.3L68.95 100L45.55 100L45.55 24.3L10.95 24.3ZM150.95 0L174.35 0L131.85 50.1L174.25 100L151.95 100C146.71 100 140.51 96.26 137.15 92.5L99.35 50.1L137.85 7.3C140.84 3.97 146.48 0 150.95 0ZM183.15 0L207.55 0L236.25 48.5L264.15 0L289.05 0L245.35 78.7L227.85 78.7L207.55 46.3L207.55 100L183.15 100ZM289.05 22.1L289.05 100L265.95 100L265.95 64Z"/></svg>',
 
     /* the bike line a new log starts with (each phone can edit its own) */
     bike: '2022 KTM 85, small wheel',
