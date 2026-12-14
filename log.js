@@ -14,7 +14,14 @@
     : [{ id: '', pill: '', bike: FAM.bike, maker: FAM.maker, schedule: FAM.schedule }];
   var MULTI = BIKES.length > 1;
   var cur, DEFAULT_BIKE, MAKER, S;   /* the bike in use: its settings, default bike line, maker word and schedule */
-  function useBike(b) { cur = b; DEFAULT_BIKE = b.bike; MAKER = b.maker; S = b.schedule; }
+  var CAL = [];
+  function calOf(s) {
+    var out = [];
+    if (s.yearly && s.yearly.length) out.push({ id: 'm12', months: 12, name: '12-month service', items: s.yearly });
+    if (s.fourYearly && s.fourYearly.length) out.push({ id: 'm48', months: 48, name: '48-month service', items: s.fourYearly });
+    return out;
+  }
+  function useBike(b) { cur = b; DEFAULT_BIKE = b.bike; MAKER = b.maker; S = b.schedule; CAL = calOf(S); }
   function bikeById(id) { return BIKES.filter(function (b) { return b.id === id; })[0] || null; }
   useBike(BIKES[0]);
   var MAX_REMINDERS = 8;
@@ -51,6 +58,7 @@
 
   /* ---------- data ---------- */
   function blank() { return { version: 1, name: '', bike: DEFAULT_BIKE, intervals: {}, reminders: [], entries: [], tipSeen: false }; }
+  function isCalId(id) { return CAL.some(function (c) { return c.id === String(id); }); }
   function cleanEntry(e) {
     if (!e || !TYPES[e.type] || !/^\d{4}-\d{2}-\d{2}$/.test(e.date || '')) return null;
     var o = {
@@ -62,12 +70,14 @@
     };
     if (e.type !== 'part') {
       var h = Number(e.hours);
-      if (!isFinite(h) || h < 0) return null;
-      o.hours = r1(h);
+      var none = e.hours === undefined || e.hours === null || e.hours === '';
+      var byDate = e.type === 'service' && Array.isArray(e.services) && e.services.some(isCalId);
+      if (none && byDate) { /* a 12-month or 48-month service goes by its date: the reading is optional */ }
+      else { if (none || !isFinite(h) || h < 0) return null; o.hours = r1(h); }
     }
     if (e.type === 'service') {
       o.services = (Array.isArray(e.services) ? e.services : []).map(String).filter(function (id) {
-        return S.services.some(function (s) { return s.id === id; });
+        return S.services.some(function (s) { return s.id === id; }) || CAL.some(function (c) { return c.id === id; });
       });
       o.other = String(e.other || '').slice(0, 120);
       if (e.reminder) { o.reminder = String(e.reminder).slice(0, 40); o.rname = String(e.rname || 'Reminder').slice(0, 40); }
@@ -92,6 +102,10 @@
     S.services.forEach(function (sv) {
       var v = d.intervals ? Number(d.intervals[sv.id]) : NaN;
       if (isFinite(v) && v >= 1 && v < sv.hours) out.intervals[sv.id] = r1(v);
+    });
+    CAL.forEach(function (c) {     /* calendar services: whole months, the same rule */
+      var v = d.intervals ? Number(d.intervals[c.id]) : NaN;
+      if (isFinite(v) && v >= 1 && v < c.months && v === Math.round(v)) out.intervals[c.id] = v;
     });
     /* this phone's own reminders */
     (Array.isArray(d.reminders) ? d.reminders : []).slice(0, MAX_REMINDERS).forEach(function (r) {
@@ -123,13 +137,20 @@
     });
     return any ? out : null;
   }
+  /* things the phone remembers beside the log: the tips already seen, and when it was last backed up */
+  function keepPhone(to, from) {
+    to.tipSeen = !!from.tipSeen;
+    if (from.tipSeen2) to.tipSeen2 = true;
+    if (typeof from.lastBackup === 'string' && isFinite(Date.parse(from.lastBackup))) to.lastBackup = from.lastBackup;
+    return to;
+  }
   function load() {
     var parsed = null;
     try { var raw = localStorage.getItem(KEY); if (raw) parsed = JSON.parse(raw); } catch (e) { parsed = null; }
     try {
       if (!MULTI) {
         var d = parsed ? cleanLog(parsed) : null;
-        if (d) { d.tipSeen = !!parsed.tipSeen; return d; }
+        if (d) { keepPhone(d, parsed); return d; }
         return blank();
       }
       var all = parsed ? cleanAll(parsed) : null;
@@ -138,7 +159,7 @@
         var one = cleanLog(parsed);
         if (one) { all = blankAll(); all.name = one.name; all.bikes[BIKES[0].id] = bikeLog(one); }
       }
-      if (all) { all.tipSeen = !!parsed.tipSeen; return all; }
+      if (all) { keepPhone(all, parsed); return all; }
     } catch (e) { /* fall through to a blank log */ }
     return MULTI ? blankAll() : blank();
   }
@@ -224,9 +245,37 @@
         o.state = o.dueIn < 0 ? 'over' : (o.dueIn === 0 ? 'now' : 'ok');
       }
       return o;
+    }).concat(calStatus());
+  }
+  /* calendar services go by the date they were last logged, not by hours */
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function addMonths(iso, n) {
+    var p = iso.split('-').map(Number), y = p[0], m = p[1] - 1 + n, d = p[2];
+    y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
+    var last = new Date(y, m + 1, 0).getDate();      /* Jan 31 + 1 month = the last day of Feb */
+    if (d > last) d = last;
+    return y + '-' + ('0' + (m + 1)).slice(-2) + '-' + ('0' + d).slice(-2);
+  }
+  function fmtMonth(iso) { return MONTHS[Number(iso.slice(5, 7)) - 1] + ' ' + iso.slice(0, 4); }
+  function fmtMonths(n) { return 'every ' + n + (n === 1 ? ' month' : ' months'); }
+  function ownMonths(c) {
+    var v = state.intervals ? state.intervals[c.id] : null;
+    return isNum(v) && v >= 1 && v < c.months && v === Math.round(v) ? v : c.months;
+  }
+  function calStatus() {
+    return CAL.map(function (c) {
+      var last = null;
+      state.entries.forEach(function (e) {
+        if (e.type === 'service' && (e.services || []).indexOf(c.id) >= 0 && (last === null || e.date > last)) last = e.date;
+      });
+      var o = { key: c.id, kind: 'calendar', name: c.name, cal: c, book: c.months, every: ownMonths(c), last: last,
+        start: null, fromStart: false, dueAt: null, dueIn: null, dueDate: null, state: 'none' };
+      if (last) { o.dueDate = addMonths(last, o.every); o.state = today() > o.dueDate ? 'over' : 'ok'; }
+      return o;
     });
   }
   function dueText(st) {
+    if (st.kind === 'calendar') return st.state === 'none' ? 'no record yet' : (st.state === 'over' ? 'OVERDUE since ' : 'due ') + fmtMonth(st.dueDate);
     if (st.state === 'none') return 'no record yet';
     if (st.state === 'over') return 'OVERDUE by ' + fmtH(-st.dueIn) + ' h';
     if (st.state === 'now') return 'due now';
@@ -272,6 +321,7 @@
     inp.style.width = Math.ceil(m.getBoundingClientRect().width) + 'px';
     $('titleRest').textContent = inp.value.trim() ? '’s Moto Log' : ' Moto Log';
   }
+  window.addEventListener('resize', fitWho);     /* turning the phone changes the letter size: fit the name box again */
   function statusOf(key) { return serviceStatus().filter(function (st) { return st.key === key; })[0]; }
   function fmtEvery(h) { return 'every ' + (h === Math.round(h) ? String(h) : fmtH(h)) + ' h'; }
   function renderTop() {
@@ -284,11 +334,12 @@
     $('meter').classList.toggle('empty', now === null);
     $('meter').setAttribute('aria-label', now === null ? 'Tap to enter your hours' : 'Hour meter ' + fmtH(now) + ' hours. Tap to update.');
     $('spent').textContent = money(totalSpent());
-    var list = serviceStatus().slice().sort(function (a, b) {
+    var all = serviceStatus();      /* hour lines sorted as before; the calendar lines always after them */
+    var list = all.filter(function (x) { return x.kind !== 'calendar'; }).sort(function (a, b) {
       if ((a.state === 'none') !== (b.state === 'none')) return a.state === 'none' ? 1 : -1;
       if (a.state === 'none') return 0;                 /* keep the listed order */
       return a.dueIn - b.dueIn;
-    });
+    }).concat(all.filter(function (x) { return x.kind === 'calendar'; }));
     var ol = $('next');
     ol.textContent = '';
     list.forEach(function (st) {
@@ -296,6 +347,7 @@
       var b = el('button', 'line'); b.type = 'button'; b.dataset.due = st.key;
       var n = el('span', 'n', st.name);
       if (st.kind === 'service' && st.every < st.book) n.appendChild(el('span', 'own', 'yours: ' + fmtEvery(st.every)));
+      if (st.kind === 'calendar' && st.every < st.book) n.appendChild(el('span', 'own', 'yours: ' + fmtMonths(st.every)));
       if (st.kind === 'reminder') n.appendChild(el('span', 'own', 'your reminder'));
       b.appendChild(n);
       b.appendChild(el('span', 'd', dueText(st)));
@@ -314,15 +366,22 @@
     $('dueTitle').textContent = st.name;
     var badge = $('dueBadge'); badge.textContent = dueText(st); badge.className = 'badge s-' + st.state;
     var dl = $('dueDl'); dl.textContent = '';
+    var isCal = st.kind === 'calendar';
+    (isCal ? [['Interval', fmtMonths(st.every)],
+     ['Last done', st.last === null ? 'no record yet' : fmtDate(st.last)],
+     ['Due', st.dueDate === null ? '--' : fmtDate(st.dueDate)]] :
     [['Interval', fmtEvery(st.every)],
      ['Last done at', st.last === null ? 'no record yet' : fmtH(st.last) + ' h'],
-     ['Due at', st.dueAt === null ? '--' : fmtH(st.dueAt) + ' h']].forEach(function (row) {
+     ['Due at', st.dueAt === null ? '--' : fmtH(st.dueAt) + ' h']]).forEach(function (row) {
       var d = el('div'); d.appendChild(el('dt', null, row[0])); d.appendChild(el('dd', null, row[1])); dl.appendChild(d);
     });
     var fs = $('dueStart');
     fs.hidden = !st.fromStart;
     if (st.fromStart) fs.textContent = 'Counting from your start at ' + fmtH(st.start) + ' h. Tap to change.';
-    var isSvc = st.kind === 'service';
+    var isSvc = st.kind === 'service' || isCal;
+    $('ivUnit').textContent = isCal ? 'months' : 'hours';
+    $('dueCovers').hidden = isCal;      /* "a 40 covers the 20" is about the hour services only */
+    $('ivHours').step = isCal ? '1' : '0.5';
     $('dueLog').textContent = isSvc ? 'Log this service' : 'Log this';
     $('ivForm').hidden = !isSvc; $('dueMaker').hidden = !isSvc; $('dueRem').hidden = isSvc;
     $('ivErr').hidden = true;
@@ -331,8 +390,14 @@
       $('ivHours').value = st.every;
       $('ivHours').max = st.book;
       $('ivMaker').textContent = MAKER + '\u2019s manual: ' + fmtEvery(st.book) + '. Yours can be the same or shorter, never longer. Source: ' + S.source + '.';
-      $('dueCount').textContent = '(' + S.items.filter(function (it) { return it.every === st.sv.hours; }).length + ')';
-      box.appendChild(serviceList(st.sv));
+      if (isCal) {
+        $('ivMaker').textContent = MAKER + '\u2019s manual: ' + fmtMonths(st.book) + '. Yours can be the same or shorter, never longer. Source: ' + S.source + '.';
+        $('dueCount').textContent = '(' + st.cal.items.length + ')';
+        var cul = el('ul', 'check'); st.cal.items.forEach(function (t) { cul.appendChild(itemLi(t, true)); }); box.appendChild(cul);
+      } else {
+        $('dueCount').textContent = '(' + S.items.filter(function (it) { return it.every === st.sv.hours; }).length + ')';
+        box.appendChild(serviceList(st.sv));
+      }
     }
     openDialog($('dueSheet'));
     $('dueSheet').scrollTop = 0;
@@ -340,7 +405,7 @@
 
   function entryTitle(e) {
     if (e.type === 'service') {
-      var names = S.services.filter(function (s) { return (e.services || []).indexOf(s.id) >= 0; })
+      var names = S.services.concat(CAL).filter(function (s) { return (e.services || []).indexOf(s.id) >= 0; })
         .map(function (s) { return s.name; });
       if (e.reminder) names.push(e.rname || 'Reminder');
       if (e.other) names.push(e.other);
@@ -367,7 +432,7 @@
       var meta = [fmtDate(e.date)];
       if (e.type === 'part' && e.where) meta.push(e.where);
       if (isNum(e.hours)) meta.push('at ' + fmtH(e.hours) + ' h');
-      if (e.type === 'service' && start !== null && e.hours < start) meta.push('before your start');
+      if (e.type === 'service' && start !== null && isNum(e.hours) && e.hours < start) meta.push('before your start');
       mid.appendChild(el('span', 'meta', meta.join(' · ')));
       if (e.notes) mid.appendChild(el('span', 'notes', e.notes));
       b.appendChild(mid);
@@ -379,6 +444,16 @@
       }
       b.appendChild(el('span', 'side', side));
       li.appendChild(b);
+      var pics = photosOf(e.id);
+      if (pics.length) {
+        var strip = el('div', 'phstrip');
+        pics.forEach(function (m, i) {
+          var pb = el('button'), im = el('img');
+          pb.type = 'button'; pb.dataset.photo = m.id; pb.setAttribute('aria-label', 'Photo ' + (i + 1) + ' of ' + pics.length + ': ' + entryTitle(e));
+          im.src = PH.urls[m.id]; im.alt = ''; pb.appendChild(im); strip.appendChild(pb);
+        });
+        li.appendChild(strip);
+      }
       ul.appendChild(li);
     });
     var empty = $('histEmpty');
@@ -397,13 +472,11 @@
     return out.join(' ');
   }
   function renderRef() {
-    ['race', 'yearly', 'four'].forEach(function (id) { $(id).textContent = ''; });
+    $('race').textContent = '';
     var race = S.items.filter(function (it) { return it.race; });
     $('raceCount').textContent = '(' + race.length + ')';
     $('raceCard').hidden = !race.length;      /* a manual with no "after every race" marks shows no such list */
     race.forEach(function (it) { $('race').appendChild(itemLi(it.t, it.shop)); });
-    S.yearly.forEach(function (t) { $('yearly').appendChild(itemLi(t, true)); });
-    S.fourYearly.forEach(function (t) { $('four').appendChild(itemLi(t, true)); });
     $('sand').textContent = S.sand || '';
     $('sand').hidden = !S.sand;
     $('src').textContent = 'From the ' + S.source + '. Intervals can change; a dealer has the newest schedule.';
@@ -442,7 +515,342 @@
     renderPill(); renderRef(); buildServiceTicks(); renderAll();
     toast('Now on the ' + b.pill + '.');
   }
-  function renderAll() { renderTop(); renderHistory(); renderReminders(); }
+  /* ---------- photos ----------
+     Kept in this copy's own photo store (IndexedDB, the name is in settings.js and no other copy uses it), never in the saved log.
+     Two tables: "thumbs" holds the small record of each photo (which bike and entry, sizes, a thumbnail); "full" holds the picture.
+     A photo is shrunk on the phone to a JPEG of at most PH_SIDE on its long side before it is kept. */
+  var MAX_PHOTOS = 3, PH_SIDE = 1280, PH_QUALITY = 0.75, PH_THUMB = 240, PH_MAX_BYTES = 6 * 1024 * 1024;
+  var PH = { db: null, ok: false, meta: [], urls: {}, bigUrl: null, viewing: null, busy: false };
+  var phEdit = { keep: [], drop: [], add: [] };     /* the photos of the entry in the form; nothing is kept or deleted until Save */
+  function phReq(r) { return new Promise(function (res, rej) { r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); }; }); }
+  function phDone(tx) { return new Promise(function (res, rej) { tx.oncomplete = function () { res(); }; tx.onerror = tx.onabort = function () { rej(tx.error); }; }); }
+  function phOpen() {
+    return new Promise(function (res) {
+      try {
+        var r = indexedDB.open(FAM.photoStore, 1);
+        r.onupgradeneeded = function () { var db = r.result; db.createObjectStore('thumbs', { keyPath: 'id' }); db.createObjectStore('full', { keyPath: 'id' }); };
+        r.onsuccess = function () { PH.db = r.result; PH.ok = true; res(true); };
+        r.onerror = r.onblocked = function () { res(false); };
+      } catch (e) { res(false); }
+    });
+  }
+  function phLoad() {
+    if (!PH.ok) return Promise.resolve();
+    return phReq(PH.db.transaction('thumbs').objectStore('thumbs').getAll()).then(function (rows) {
+      Object.keys(PH.urls).forEach(function (k) { URL.revokeObjectURL(PH.urls[k]); });
+      PH.urls = {};
+      PH.meta = rows.sort(function (a, b) { return a.created - b.created; });
+      PH.meta.forEach(function (m) { PH.urls[m.id] = URL.createObjectURL(new Blob([m.thumb], { type: 'image/jpeg' })); });
+    }).catch(function () { PH.meta = []; });
+  }
+  function photosOf(entryId) { return PH.meta.filter(function (m) { return m.bike === cur.id && m.entry === entryId; }); }
+  function nPhotos(n) { return n + (n === 1 ? ' photo' : ' photos'); }
+  function fmtBytes(n) { return n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
+  function toBuf(blob) { return new Promise(function (res, rej) { var fr = new FileReader(); fr.onload = function () { res(fr.result); }; fr.onerror = function () { rej(fr.error); }; fr.readAsArrayBuffer(blob); }); }
+  function isJpeg(buf) { var u = new Uint8Array(buf); return u.length > 3 && u[0] === 0xFF && u[1] === 0xD8 && u[2] === 0xFF; }
+  function jpegOf(img, side, q) {
+    var w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, side / Math.max(w, h));     /* never made bigger */
+    var c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+    var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+    return new Promise(function (res, rej) {
+      c.toBlob(function (b) {
+        if (!b) return rej(new Error('no picture'));
+        toBuf(b).then(function (buf) { if (!isJpeg(buf)) return rej(new Error('not a JPEG')); res({ buf: buf, w: c.width, h: c.height }); }, rej);
+      }, 'image/jpeg', q);
+    });
+  }
+  function shrink(file) {
+    return new Promise(function (res, rej) {
+      var url = URL.createObjectURL(file), img = new Image();
+      function end(f, v) { URL.revokeObjectURL(url); f(v); }
+      img.onload = function () {
+        if (!img.naturalWidth || !img.naturalHeight) return end(rej, new Error('empty'));
+        jpegOf(img, PH_SIDE, PH_QUALITY).then(function (full) {
+          return jpegOf(img, PH_THUMB, 0.7).then(function (th) { end(res, { buf: full.buf, w: full.w, h: full.h, thumb: th.buf }); });
+        }).catch(function (e) { end(rej, e); });
+      };
+      img.onerror = function () { end(rej, new Error('unreadable')); };
+      img.src = url;
+    });
+  }
+  function phDelete(ids) {
+    if (!ids.length) return Promise.resolve();
+    var tx = PH.db.transaction(['thumbs', 'full'], 'readwrite');
+    ids.forEach(function (id) { tx.objectStore('thumbs').delete(id); tx.objectStore('full').delete(id); });
+    return phDone(tx);
+  }
+  /* Save pressed: delete the removed ones, keep the new ones. Answers with how many could not be kept. */
+  function phApply(bikeId, entryId, ed) {
+    if (!ed.drop.length && !ed.add.length) return Promise.resolve(0);
+    if (!PH.ok) return Promise.resolve(ed.add.length);
+    var failed = 0, first = PH.meta.length === 0;
+    var chain = phDelete(ed.drop).catch(function () {});
+    ed.add.forEach(function (a, i) {
+      chain = chain.then(function () {
+        var id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+        var tx = PH.db.transaction(['thumbs', 'full'], 'readwrite');
+        tx.objectStore('full').put({ id: id, data: a.buf });
+        tx.objectStore('thumbs').put({ id: id, bike: bikeId, entry: entryId, created: Date.now() + i, w: a.w, h: a.h, bytes: a.buf.byteLength + a.thumb.byteLength, thumb: a.thumb });
+        return phDone(tx);
+      }).catch(function () { failed++; });
+    });
+    return chain.then(function () {
+      ed.add.forEach(function (a) { URL.revokeObjectURL(a.url); });
+      if (first && failed < ed.add.length && navigator.storage && navigator.storage.persist) {
+        try { navigator.storage.persist().catch(function () {}); } catch (e) { /* asking is optional */ }     /* the first photo: ask the browser to keep this site's data */
+      }
+      return phLoad();
+    }).then(function () { return failed; });
+  }
+  function phAfter() { renderHistory(); renderPhotoLine(); }
+  function renderPhotoLine() {
+    var n = PH.meta.length, bytes = PH.meta.reduce(function (a, m) { return a + (m.bytes || 0); }, 0);
+    $('phLine').hidden = !n;
+    $('phLine').textContent = n ? 'Photos on this phone: ' + n + ', using ' + fmtBytes(bytes) + '. A backup can hold them too.' : '';
+  }
+  /* the entry form */
+  function phTile(url, onRemove) {
+    var d = el('span', 'phtile'), i = el('img'), x = el('button', 'phx', '×');
+    i.src = url; i.alt = 'Photo';
+    x.type = 'button'; x.setAttribute('aria-label', 'Remove this photo'); x.addEventListener('click', onRemove);
+    d.appendChild(i); d.appendChild(x);
+    return d;
+  }
+  function phFormRender(msg) {
+    var row = $('phRow'); row.textContent = '';
+    phEdit.keep.forEach(function (m) {
+      row.appendChild(phTile(PH.urls[m.id], function () { phEdit.keep = phEdit.keep.filter(function (x) { return x !== m; }); phEdit.drop.push(m.id); phFormRender(); }));
+    });
+    phEdit.add.forEach(function (a) {
+      row.appendChild(phTile(a.url, function () { URL.revokeObjectURL(a.url); phEdit.add = phEdit.add.filter(function (x) { return x !== a; }); phFormRender(); }));
+    });
+    var n = phEdit.keep.length + phEdit.add.length;
+    $('phCount').textContent = '(' + n + ' of ' + MAX_PHOTOS + ')';
+    $('phAdd').hidden = !PH.ok || n >= MAX_PHOTOS;
+    $('phHint').textContent = msg || (!PH.ok ? 'This browser cannot keep photos.' : phEdit.drop.length ? 'A removed photo is deleted when you save.' : '');
+  }
+  function phFormOpen(entry) {
+    phEdit.add.forEach(function (a) { URL.revokeObjectURL(a.url); });
+    phEdit = { keep: entry ? photosOf(entry.id) : [], drop: [], add: [] };
+    PH.busy = false; $('save').disabled = false;
+    phFormRender();
+  }
+  function phPicked(file) {
+    if (!file || PH.busy || phEdit.keep.length + phEdit.add.length >= MAX_PHOTOS) return;
+    PH.busy = true; $('save').disabled = true; $('phAdd').hidden = true; $('phHint').textContent = 'Adding the photo…';
+    shrink(file).then(function (r) {
+      phEdit.add.push({ buf: r.buf, thumb: r.thumb, w: r.w, h: r.h, url: URL.createObjectURL(new Blob([r.thumb], { type: 'image/jpeg' })) });
+      PH.busy = false; $('save').disabled = false; phFormRender();
+    }).catch(function () { PH.busy = false; $('save').disabled = false; phFormRender('That photo could not be read. Nothing was added.'); });
+  }
+  /* one photo, large */
+  function openPhoto(id) {
+    var m = PH.meta.filter(function (x) { return x.id === id; })[0];
+    if (!m || !PH.ok) return;
+    phReq(PH.db.transaction('full').objectStore('full').get(id)).then(function (rec) {
+      if (!rec) throw new Error('gone');
+      if (PH.bigUrl) URL.revokeObjectURL(PH.bigUrl);
+      PH.bigUrl = URL.createObjectURL(new Blob([rec.data], { type: 'image/jpeg' })); PH.viewing = id;
+      var e = state.entries.filter(function (x) { return x.id === m.entry; })[0];
+      $('phBig').src = PH.bigUrl; $('phBig').alt = e ? 'Photo: ' + entryTitle(e) : 'Photo';
+      $('phMeta').textContent = e ? fmtDate(e.date) + ' · ' + entryTitle(e) : '';
+      openDialog($('phView')); $('phView').scrollTop = 0;
+    }).catch(function () { toast('That photo could not be opened.'); });
+  }
+  function deletePhoto() {
+    var id = PH.viewing;
+    ask('Delete this photo? This cannot be undone.', 'Delete').then(function (yes) {
+      if (!yes) return;
+      phDelete([id]).then(phLoad).then(function () { closeDialog($('phView')); phAfter(); toast('Photo deleted.'); })
+        .catch(function () { toast('That photo could not be deleted.'); });
+    });
+  }
+  /* backup: the photos go in the same file, as text */
+  function b64(buf) { var u = new Uint8Array(buf), s = '', i; for (i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
+  function unb64(str) { var s = atob(str), u = new Uint8Array(s.length), i; for (i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; }
+  function backupParts() {       /* the log's text, then one piece per photo (read one at a time, so a phone never holds them all at once as text) */
+    var base = JSON.stringify(backupData(), null, 2);
+    var parts = [base.slice(0, base.lastIndexOf('}')).replace(/\s+$/, ''), ',\n  "photos": ['];
+    var chain = Promise.resolve(), count = 0;
+    PH.meta.forEach(function (m) {
+      chain = chain.then(function () {
+        return phReq(PH.db.transaction('full').objectStore('full').get(m.id)).then(function (rec) {
+          if (!rec) throw new Error('a photo is missing');
+          parts.push(new Blob([(count++ ? ',' : '') + '\n    ' + JSON.stringify({ id: m.id, bike: m.bike, entry: m.entry, created: m.created, w: m.w, h: m.h, data: b64(rec.data), thumb: b64(m.thumb) })]));
+        });
+      });
+    });
+    return chain.then(function () { parts.push('\n  ]\n}'); return parts; });
+  }
+  /* the photos on this phone whose entry is in the log d (same bike, same entry) */
+  function phStaying(d) {
+    return PH.meta.filter(function (m) {
+      var log = MULTI ? d.bikes[m.bike] : (m.bike === '' ? d : null);
+      return !!log && log.entries.some(function (e) { return e.id === m.entry; });
+    });
+  }
+  /* restore: the file's photos replace this phone's. Only JPEGs that belong to an entry of the restored log are taken, 3 an entry. */
+  function phRestore(list, d) {
+    if (!PH.ok) return Promise.resolve({ kept: 0, skipped: list.length });
+    var ids = {}, good = [], seen = {}, skipped = 0;
+    BIKES.forEach(function (b) { var log = MULTI ? d.bikes[b.id] : d; ids[b.id] = {}; log.entries.forEach(function (e) { ids[b.id][e.id] = 0; }); });
+    list.forEach(function (p) {
+      try {
+        var bike = MULTI ? String(p.bike) : '', entry = String(p.entry);
+        if (typeof p.id !== 'string' || !p.id || p.id.length > 60 || seen[p.id] || !ids[bike] || !Object.prototype.hasOwnProperty.call(ids[bike], entry) || ids[bike][entry] >= MAX_PHOTOS) throw new Error('not for this log');
+        var data = unb64(String(p.data)), thumb = unb64(String(p.thumb));
+        if (!isJpeg(data) || !isJpeg(thumb) || data.byteLength > PH_MAX_BYTES || thumb.byteLength > 400000) throw new Error('not a photo');
+        ids[bike][entry]++; seen[p.id] = 1;
+        good.push({ id: p.id, bike: bike, entry: entry, created: isNum(p.created) ? p.created : Date.now(), w: isNum(p.w) ? p.w : 0, h: isNum(p.h) ? p.h : 0, data: data, thumb: thumb });
+      } catch (e) { skipped++; }
+    });
+    function wipe() { var t = PH.db.transaction(['thumbs', 'full'], 'readwrite'); t.objectStore('thumbs').clear(); t.objectStore('full').clear(); return t; }
+    var tx = wipe();
+    good.forEach(function (g) {
+      tx.objectStore('full').put({ id: g.id, data: g.data });
+      tx.objectStore('thumbs').put({ id: g.id, bike: g.bike, entry: g.entry, created: g.created, w: g.w, h: g.h, bytes: g.data.byteLength + g.thumb.byteLength, thumb: g.thumb });
+    });
+    return phDone(tx).then(function () { return { kept: good.length, skipped: skipped }; }, function () {
+      /* they did not fit: the old photos belong to a log that is gone, so they go too */
+      return phDone(wipe()).catch(function () {}).then(function () { return { kept: 0, skipped: list.length }; });
+    }).then(function (r) { return phLoad().then(function () { return r; }); });
+  }
+
+  /* ---------- the backup reminder ---------- */
+  function hasData() {
+    return MULTI ? BIKES.some(function (b) { return root.bikes[b.id].entries.length > 0; }) : state.entries.length > 0;
+  }
+  function backupAge() {     /* whole days since the last backup, or null if there has been none */
+    var t = root.lastBackup ? Date.parse(root.lastBackup) : NaN;
+    return isFinite(t) ? Math.max(0, Math.floor((Date.now() - t) / 86400000)) : null;
+  }
+  function backupText() {
+    var d = backupAge();
+    return d === null ? 'No backup recorded yet' : d === 0 ? 'Last backup: today' : d === 1 ? 'Last backup: 1 day ago' : 'Last backup: ' + d + ' days ago';
+  }
+  function renderBackup() {
+    var some = hasData(), d = backupAge();
+    $('bkLast').textContent = some ? backupText() + '.' : '';
+    $('bkCard').hidden = !(some && (d === null || d > 30));     /* something to lose, and no backup in the last 30 days */
+    $('bkText').textContent = backupText();
+  }
+  function markBackedUp() { root.lastBackup = new Date().toISOString(); save(); renderBackup(); }
+
+  /* ---------- this year's numbers ---------- */
+  function seasonOf(log, year) {
+    var from = year + '-01-01', to = year + '-12-31', rides = 0, cents = 0, before = null, first = null, top = null;
+    log.entries.forEach(function (e) {
+      var inYear = e.date >= from && e.date <= to;
+      if (inYear && e.type === 'ride') rides++;
+      if (inYear && e.type === 'part' && isNum(e.cost)) cents += Math.round(e.cost * 100);
+      if (!isNum(e.hours)) return;
+      if (e.date < from) { if (before === null || e.hours > before) before = e.hours; }
+      else if (inYear) {
+        if (top === null || e.hours > top) top = e.hours;
+        if (!first || e.date < first.date || (e.date === first.date && e.created < first.created)) first = e;
+      }
+    });
+    /* hours added on the meter this year: from the last reading before the year (or the year's first reading) to its highest */
+    var base = before !== null ? before : (first ? first.hours : null);
+    return { rides: rides, cents: cents, hours: top === null || base === null ? 0 : Math.max(0, r1(top - base)) };
+  }
+  function seasonRow(dl, s) {
+    dl.textContent = '';
+    [['Rides', String(s.rides)], ['Hours added', fmtH(s.hours) + ' h'], ['Spent on parts', money(s.cents / 100)]].forEach(function (p) {
+      var d = el('div'); d.appendChild(el('dt', null, p[0])); d.appendChild(el('dd', null, p[1])); dl.appendChild(d);
+    });
+  }
+  function renderSeason() {
+    var year = new Date().getFullYear();
+    $('season').hidden = !hasData();
+    $('seasonH').textContent = year + ' season' + (MULTI ? ' \u00b7 the ' + cur.pill : '');
+    seasonRow($('seasonOne'), seasonOf(state, year));
+    $('seasonAllH').hidden = $('seasonAll').hidden = !MULTI;
+    if (MULTI) {
+      var sum = { rides: 0, cents: 0, hours: 0 };
+      BIKES.forEach(function (b) { var s = seasonOf(root.bikes[b.id], year); sum.rides += s.rides; sum.cents += s.cents; sum.hours = r1(sum.hours + s.hours); });
+      $('seasonAllH').textContent = (BIKES.length === 2 ? 'Both bikes' : 'All bikes') + ' together';
+      seasonRow($('seasonAll'), sum);
+    }
+  }
+
+  /* ---------- the service record: one clean page, every service and part ---------- */
+  function buildRecord() {
+    var box = $('record'); box.textContent = '';
+    box.appendChild(el('h1', null, titleText() + ' \u00b7 service record'));
+    box.appendChild(el('p', 'sub', state.bike));
+    var now = latestReading();
+    box.appendChild(el('p', 'meta', (now === null ? '' : 'Hour meter: ' + fmtH(now) + ' h \u00b7 ') + 'Printed ' + fmtDate(today())));
+    var rows = state.entries.filter(function (e) { return e.type === 'service' || e.type === 'part'; })
+      .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : a.created - b.created; });
+    if (!rows.length) { box.appendChild(el('p', 'none', 'No services or parts logged yet.')); return 0; }
+    var t = el('table'), th = el('thead'), hr = el('tr');
+    [['Date', 'd'], ['Hours', 'n'], ['Service or part', null], ['Cost', 'n']].forEach(function (c) { var x = el('th', c[1], c[0]); x.scope = 'col'; hr.appendChild(x); });
+    th.appendChild(hr); t.appendChild(th);
+    var tb = el('tbody'), cents = 0;
+    rows.forEach(function (e) {
+      var tr = el('tr');
+      tr.appendChild(el('td', 'd', fmtDate(e.date)));
+      tr.appendChild(el('td', 'n', isNum(e.hours) ? fmtH(e.hours) + ' h' : ''));
+      var what = el('td', null, (e.type === 'part' ? 'Part: ' : '') + entryTitle(e));
+      var nt = [e.type === 'part' && e.where ? 'Bought: ' + e.where : '', e.notes || ''].filter(Boolean).join('. ');
+      if (nt) what.appendChild(el('span', 'nt', nt));     /* where it was bought and the notes sit under the name, so the page fits a phone */
+      tr.appendChild(what);
+      if (e.type === 'part' && isNum(e.cost)) cents += Math.round(e.cost * 100);
+      tr.appendChild(el('td', 'n', e.type === 'part' ? money(e.cost || 0) : ''));
+      tb.appendChild(tr);
+    });
+    t.appendChild(tb);
+    var tf = el('tfoot'), fr = el('tr'), lab = el('td', null, 'Spent on parts'); lab.colSpan = 3;
+    fr.appendChild(lab); fr.appendChild(el('td', 'n', money(cents / 100)));
+    tf.appendChild(fr); t.appendChild(tf); box.appendChild(t);
+    return rows.length;
+  }
+  function printRecord() {
+    var pr = $('printRoot'); pr.textContent = '';
+    var copy = $('record').cloneNode(true); copy.removeAttribute('id'); pr.appendChild(copy);
+    document.documentElement.classList.add('printing');
+    var done = function () { document.documentElement.classList.remove('printing'); pr.textContent = ''; window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    try { window.print(); } catch (e) { done(); toast('This phone could not open Print.'); }
+  }
+
+  /* ---------- specs, and the checks before riding (both from the bike's own manual, in settings.js) ---------- */
+  function renderQuick() {
+    $('specOpen').hidden = !(S.specs && S.specs.rows && S.specs.rows.length);
+    $('rideOpen').hidden = !(S.before && S.before.items && S.before.items.length);
+    $('quick').hidden = $('specOpen').hidden && $('rideOpen').hidden;
+  }
+  function openSpecs() {
+    $('specBike').textContent = state.bike;
+    var dl = $('specList'); dl.textContent = '';
+    S.specs.rows.forEach(function (r) {
+      var d = el('div'); d.appendChild(el('dt', null, r.k)); d.appendChild(el('span', 'pg', 'p. ' + r.p));
+      r.v.forEach(function (line) { d.appendChild(el('dd', null, line)); });
+      if (r.note) d.appendChild(el('dd', 'sn', r.note));
+      dl.appendChild(d);
+    });
+    $('specSrc').textContent = 'From the ' + S.specs.source + '. The page is beside each line.';
+    openDialog($('specSheet')); $('specSheet').scrollTop = 0;
+  }
+  function rideCount() {
+    var all = document.querySelectorAll('#rideList input'), n = document.querySelectorAll('#rideList input:checked').length;
+    $('rideCount').textContent = n === all.length ? 'All ' + all.length + ' checked.' : n + ' of ' + all.length + ' checked';
+    $('rideCount').classList.toggle('done', n === all.length);
+  }
+  function openRide() {
+    $('rideBike').textContent = state.bike;
+    var ul = $('rideList'); ul.textContent = '';       /* built fresh every time: the ticks are never kept */
+    S.before.items.forEach(function (t) {
+      var li = el('li'), lab = el('label'), cb = el('input'); cb.type = 'checkbox';
+      lab.appendChild(cb); lab.appendChild(el('span', null, t)); li.appendChild(lab); ul.appendChild(li);
+    });
+    $('rideSrc').textContent = 'From ' + MAKER + '\u2019s manual, page ' + S.before.page + ': checks before every ride. The ticks are not kept.';
+    rideCount();
+    openDialog($('rideSheet')); $('rideSheet').scrollTop = 0;
+  }
+
+  function renderAll() { renderTop(); renderHistory(); renderReminders(); renderBackup(); renderSeason(); renderQuick(); renderPhotoLine(); }
 
   /* ---------- small helpers: toast and ask ---------- */
   var toastTimer;
@@ -457,11 +865,12 @@
   }
   function openDialog(d) { if (d.open) return; if (d.showModal) d.showModal(); else d.setAttribute('open', ''); }
   function closeDialog(d) { if (d.close) d.close(); else d.removeAttribute('open'); }
-  function ask(msg, yesLabel) {
+  function ask(msg, yesLabel, plain) {       /* plain: the yes button is not a delete or a replace, so it is not red */
     return new Promise(function (resolve) {
       var d = $('ask');
       $('askMsg').textContent = msg;
       $('askYes').textContent = yesLabel;
+      $('askYes').classList.toggle('danger', !plain);
       function done(v) {
         $('askYes').onclick = $('askNo').onclick = d.oncancel = null;
         closeDialog(d);
@@ -481,6 +890,7 @@
     var box = $('fServices');
     box.textContent = '';
     S.services.map(function (sv) { return [sv.id, sv.name]; })
+      .concat(CAL.map(function (c) { return [c.id, c.name]; }))
       .concat((state.reminders || []).map(function (r) { return ['r:' + r.id, r.name]; }))
       .concat([['other', 'Other']]).forEach(function (o) {
         var lab = el('label', 'tick');
@@ -514,6 +924,10 @@
       ? 'Hours since last reading: ' + fmtH(v - p) + ' h'
       : 'Last reading: ' + fmtH(p) + ' h';
   }
+  function hoursLabel() {
+    $('hoursLabel').textContent = editing.type === 'ride' ? 'Hour-meter reading after the ride'
+      : 'Hour-meter reading' + (editing.type === 'service' && isCalId(pickedService()) ? ' (optional)' : '');
+  }
   function openSheet(type, entry, pick) {
     editing = { type: type, id: entry ? entry.id : null, created: entry ? entry.created : null };
     showFor(type);
@@ -535,6 +949,8 @@
     Array.prototype.forEach.call(document.querySelectorAll('#fServices input'), function (rb) { rb.checked = rb.value === want; });
     $('fOther').value = entry && want === 'other' ? (entry.other || entry.rname || '') : '';
     showOther();
+    hoursLabel();
+    phFormOpen(entry);
     $('fPart').value = entry && entry.part ? entry.part : '';
     $('fWhere').value = entry && entry.where ? entry.where : '';
     $('fCost').value = entry && isNum(entry.cost) ? entry.cost.toFixed(2) : '';
@@ -557,8 +973,9 @@
     if (type !== 'part') {
       var raw = $('fHours').value.trim();
       var h = Number(raw);
-      if (raw === '' || !isFinite(h) || h < 0) return fail('Enter the hour-meter reading.', $('fHours'));
-      o.hours = h;
+      if (raw === '' && type === 'service' && isCalId(pickedService())) { /* optional on a calendar service */ }
+      else if (raw === '' || !isFinite(h) || h < 0) return fail('Enter the hour-meter reading.', $('fHours'));
+      else o.hours = h;
     }
     if (type === 'service') {
       var pick = pickedService();
@@ -636,9 +1053,17 @@
   /* ---------- this phone's own intervals and reminders ---------- */
   function saveInterval() {
     var st = statusOf(dueOpen);
-    if (!st || st.kind !== 'service') return;
+    if (!st || (st.kind !== 'service' && st.kind !== 'calendar')) return;
     var raw = $('ivHours').value.trim(), v = Number(raw), e = $('ivErr');
     function bad(msg) { e.textContent = msg; e.hidden = false; $('ivHours').focus(); }
+    if (st.kind === 'calendar') {
+      if (raw === '' || !isFinite(v) || v < 1 || v !== Math.round(v)) return bad('Enter a whole number of months, 1 or more.');
+      if (v > st.book) return bad(MAKER + '\u2019s manual says ' + fmtMonths(st.book) + '. Yours can be the same or shorter, not longer.');
+      if (!state.intervals) state.intervals = {};
+      if (v === st.book) delete state.intervals[st.key]; else state.intervals[st.key] = v;
+      if (save()) { renderAll(); openDue(dueOpen); toast(named(v === st.book ? 'Back to ' + MAKER + '\u2019s ' + fmtMonths(st.book) + '.' : 'Now ' + fmtMonths(v) + ' on this phone.', 'for')); }
+      return;
+    }
     if (raw === '' || !isFinite(v) || v < 1) return bad('Enter a number of hours, 1 or more.');
     v = r1(v);
     if (v > st.book) return bad(MAKER + '\u2019s manual says ' + fmtEvery(st.book) + '. Yours can be the same or shorter, not longer.');
@@ -708,20 +1133,45 @@
   }
   function doBackup() {
     var name = FAM.backupName + '-' + today() + '.json';
-    var text = JSON.stringify(backupData(), null, 2);
+    function logOnly() { sendBackup([JSON.stringify(backupData(), null, 2)], name); }
+    if (!PH.ok || !PH.meta.length) { logOnly(); return; }
+    /* with photos on the phone the file is made first, so its size can be shown; the log alone can always be backed up */
+    var n = PH.meta.length;
+    toast('Getting the backup ready\u2026');
+    backupParts().then(function (parts) {
+      return askBackup('Back up the log with its ' + nPhotos(n) + ', or the log only?', 'Log and photos (about ' + fmtBytes(new Blob(parts).size) + ')')
+        .then(function (pick) { if (pick === 'both') sendBackup(parts, name); else if (pick === 'log') logOnly(); });
+    }).catch(function () {
+      ask('The photos could not be read. Back up the log without its photos?', 'Back up', true).then(function (yes) { if (yes) logOnly(); });
+    });
+  }
+  function askBackup(msg, bothLabel) {       /* answers 'both', 'log' or null */
+    return new Promise(function (resolve) {
+      var d = $('bkAsk');
+      $('bkAskMsg').textContent = msg; $('bkBoth').textContent = bothLabel;
+      function done(v) { $('bkBoth').onclick = $('bkLog').onclick = $('bkCancel').onclick = d.oncancel = null; closeDialog(d); resolve(v); }
+      $('bkBoth').onclick = function () { done('both'); };
+      $('bkLog').onclick = function () { done('log'); };
+      $('bkCancel').onclick = function () { done(null); };
+      d.oncancel = function (ev) { ev.preventDefault(); done(null); };
+      openDialog(d);
+    });
+  }
+  function sendBackup(text, name) {       /* text: the pieces of the file */
     try {
       if (isIOS() && window.File && navigator.canShare) {
-        var file = new File([text], name, { type: 'application/json' });
+        var file = new File(text, name, { type: 'application/json' });
         if (navigator.canShare({ files: [file] })) {
-          navigator.share({ files: [file], title: 'My Moto Log backup' }).catch(function () {});
+          navigator.share({ files: [file], title: 'My Moto Log backup' }).then(markBackedUp).catch(function () {});
           return;
         }
       }
     } catch (e) { /* fall back to a plain download */ }
-    var url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    var url = URL.createObjectURL(new Blob(text, { type: 'application/json' }));
     var a = el('a'); a.href = url; a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    markBackedUp();
     toast('Backup saved: ' + name);
   }
   function doRestore(file) {
@@ -744,12 +1194,36 @@
         : 'Replace the log on this phone with this backup? The backup has ' + d.entries.length +
         (d.entries.length === 1 ? ' entry' : ' entries') + '. This phone has ' + state.entries.length +
         '. This cannot be undone.';
+      var hasList = Array.isArray(raw.photos), filePh = hasList ? raw.photos : [];
+      var have = PH.meta.length, stay = hasList ? 0 : phStaying(d).length, gone = have - stay;
+      if (hasList && (filePh.length || have)) msg = msg.replace('This cannot be undone.', 'The backup has ' + nPhotos(filePh.length) + '. This phone has ' + nPhotos(have) + '; they are replaced too. This cannot be undone.');
+      if (!hasList && have) msg = msg.replace('This cannot be undone.', 'This backup holds the log only. ' + (gone === 0
+        ? 'This phone\u2019s ' + nPhotos(have) + (have === 1 ? ' stays with its entry.' : ' stay with their entries.')
+        : 'Of this phone\u2019s ' + nPhotos(have) + ', ' + stay + (stay === 1 ? ' stays' : ' stay') + ' and ' + gone + (gone === 1 ? ' is' : ' are') + ' deleted, because ' + (gone === 1 ? 'its entry is' : 'their entries are') + ' not in the backup.') + ' This cannot be undone.');
       ask(msg, 'Replace').then(function (yes) {
         if (!yes) return;
-        d.tipSeen = root.tipSeen;
+        keepPhone(d, root);
+        if (typeof raw.exported === 'string' && isFinite(Date.parse(raw.exported)) && Date.parse(raw.exported) <= Date.now()) d.lastBackup = raw.exported;   /* this log is exactly what that file holds */
         if (MULTI) { d.current = cur.id; root = d; state = root.bikes[cur.id]; }   /* stay on the bike in view */
         else { root = d; state = d; }
-        if (save()) { closeDialog($('more')); renderAll(); toast(MULTI ? 'Log restored: ' + BIKES.map(function (b) { return 'the ' + b.pill; }).join(' and ') + '.' : 'Log restored.'); }
+        if (save()) {
+          var done = MULTI ? 'Log restored: ' + BIKES.map(function (b) { return 'the ' + b.pill; }).join(' and ') + '.' : 'Log restored.';
+          closeDialog($('more')); renderAll();
+          if (!have && !filePh.length) { toast(done); return; }
+          if (!hasList) {       /* a log-only backup: the phone's photos stay with the entries that are still in the log */
+            var keep = phStaying(d).map(function (m) { return m.id; });
+            var drop = PH.meta.filter(function (m) { return keep.indexOf(m.id) < 0; }).map(function (m) { return m.id; });
+            phDelete(drop).catch(function () {}).then(phLoad).then(function () {
+              phAfter();
+              toast(done + (keep.length ? ' ' + nPhotos(keep.length) + ' kept.' : '') + (drop.length ? ' ' + nPhotos(drop.length) + ' deleted.' : ''));
+            });
+            return;
+          }
+          phRestore(filePh, d).then(function (r) {
+            phAfter();
+            toast(done + (r.kept ? ' ' + nPhotos(r.kept) + ' restored.' : '') + (r.skipped ? ' ' + nPhotos(r.skipped) + ' could not be restored.' : ''));
+          });
+        }
       });
     };
     reader.readAsText(file);
@@ -794,6 +1268,8 @@
     renderHistory();
   });
   $('hist').addEventListener('click', function (ev) {
+    var pb = ev.target.closest('button[data-photo]');
+    if (pb) { openPhoto(pb.dataset.photo); return; }
     var b = ev.target.closest('button[data-id]');
     if (!b) return;
     var e = state.entries.filter(function (x) { return x.id === b.dataset.id; })[0];
@@ -806,6 +1282,8 @@
   $('fDate').addEventListener('change', hoursHint);
   $('fServices').addEventListener('change', function () {
     showOther();
+    hoursLabel();
+    $('err').hidden = true;
     if (pickedService() === 'other') $('fOther').focus();
   });
   Array.prototype.forEach.call(document.querySelectorAll('[data-close]'), function (b) {
@@ -846,27 +1324,41 @@
     ev.preventDefault();
     var o = readForm();
     if (!o) return;
+    if (PH.busy) return;       /* a photo is still being made small */
+    var eid;
     if (editing.id) {
       var old = state.entries.filter(function (x) { return x.id === editing.id; })[0];
       o.id = old.id; o.created = old.created;
       var clean = cleanEntry(o);
       state.entries = state.entries.map(function (x) { return x.id === old.id ? clean : x; });
+      eid = old.id;
     } else {
       o.created = Date.now();
-      state.entries.push(cleanEntry(o));
+      var fresh = cleanEntry(o);
+      state.entries.push(fresh);
+      eid = fresh.id;
     }
     if (save()) {
+      var ed = phEdit; phEdit = { keep: [], drop: [], add: [] };
       closeDialog($('sheet'));
       renderAll();
       toast(named(editing.id ? 'Saved.' : TYPES[editing.type] + ' added.', 'to'));
+      /* the entry is saved first; then its photos. If one cannot be kept, the entry stays and the phone says so. */
+      phApply(cur.id, eid, ed).then(function (failed) {
+        phAfter();
+        if (failed) toast('Saved, but ' + nPhotos(failed) + ' could not be kept on this phone.');
+      });
     }
   });
   $('del').addEventListener('click', function () {
-    var id = editing.id;
-    ask('Delete this entry? This cannot be undone.', 'Delete').then(function (yes) {
+    var id = editing.id, pics = photosOf(id).map(function (m) { return m.id; });
+    ask('Delete this entry' + (pics.length ? ' and its ' + nPhotos(pics.length) : '') + '? This cannot be undone.', 'Delete').then(function (yes) {
       if (!yes) return;
       state.entries = state.entries.filter(function (x) { return x.id !== id; });
-      if (save()) { closeDialog($('sheet')); renderAll(); toast(named('Deleted.', 'from')); }
+      if (save()) {
+        closeDialog($('sheet')); renderAll(); toast(named('Deleted.', 'from'));
+        if (pics.length && PH.ok) phDelete(pics).catch(function () {}).then(phLoad).then(phAfter);
+      }
     });
   });
 
@@ -879,8 +1371,22 @@
   });
 
   var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
-  if (isIOS() && !standalone && !root.tipSeen) $('tip').hidden = false;
-  $('tipOk').addEventListener('click', function () { root.tipSeen = true; save(); $('tip').hidden = true; });
+  /* the iPhone tip, shown once in Safari (never in the Home Screen app). It has two wordings: before anything is logged, and after. */
+  if (isIOS() && !standalone && !root.tipSeen2) {
+    $('tip').hidden = false;
+    $('tipNew').hidden = hasData(); $('tipHas').hidden = !hasData();
+  }
+  $('tipOk').addEventListener('click', function () { root.tipSeen = true; root.tipSeen2 = true; save(); $('tip').hidden = true; });
+  $('bkNow').addEventListener('click', doBackup);
+  $('phAdd').addEventListener('click', function () { $('phFile').value = ''; $('phFile').click(); });
+  $('phFile').addEventListener('change', function () { phPicked(this.files && this.files[0]); });
+  $('phDel').addEventListener('click', deletePhoto);
+  phOpen().then(phLoad).then(phAfter);
+  $('specOpen').addEventListener('click', openSpecs);
+  $('rideOpen').addEventListener('click', openRide);
+  $('rideList').addEventListener('change', rideCount);
+  $('recOpen').addEventListener('click', function () { buildRecord(); closeDialog($('more')); openDialog($('recSheet')); $('recSheet').scrollTop = 0; });
+  $('recPrint').addEventListener('click', printRecord);
 
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(function () {});
 })();

@@ -28,6 +28,8 @@
        TKM made backups before copies were marked, so TKM alone also takes a backup with no mark. */
     backupName: 'my-moto-log-backup',
     takesUnmarkedBackups: true,
+    /* photos: this copy's own photo store on the phone. No other copy uses this name, and it never changes once in use. */
+    photoStore: 'my-moto-log-photos',
 
     /* the service schedule.
        Source: KTM Owner's Manual 2022, 85 SX, Art. no. 3214408en (02/2022),
@@ -101,6 +103,41 @@
       { t: "Perform the shock absorber service", every: 40, g: 3, shop: 1, page: 32 }
     ],
     /* calendar only, no hour interval (page 32) */
+    /* specs and the checks before riding: read from this bike's own manual as page pictures, each value with its printed page (STOP-L) */
+    specs: {
+      source: "KTM owner's manual 2022 85 SX, Art. no. 3214408en (02/2022)",
+      rows: [
+        { k: "Tire pressure, offroad", v: ["Front 1.0 bar (15 psi)", "Rear 1.0 bar (15 psi)"], p: "118" },
+        { k: "Tires, 85 SX 17/14", v: ["Front 70/100 - 17 M/C 40M TT", "Rear 90/100 - 14 M/C 49M TT"], p: "118" },
+        { k: "Fuel", v: ["Super unleaded (98 octane)", "ROZ 98 / RON 98 / PON 94"], p: "117, 123", note: "ROZ and RON are the European octane rating; US pumps show PON, a lower number." },
+        { k: "Fuel mix", v: ["1:40 with 2-stroke engine oil"], p: "117" },
+        { k: "2-stroke oil", v: ["JASO FD, fully synthetic"], p: "122" },
+        { k: "Fuel tank", v: ["approx. 5.2 l (1.37 US gal)"], p: "117" },
+        { k: "Gear oil", v: ["Engine oil (15W/50)", "0.50 l (0.53 qt.)"], p: "117" },
+        { k: "Spark plug", v: ["NGK BR9 ECMVX", "Electrode gap 0.60 mm (0.0236 in)"], p: "114" }
+      ]
+    },
+    before: { page: "26", items: [
+      "Check the gear oil level",
+      "Check the front brake fluid level",
+      "Check the rear brake fluid level",
+      "Check the front brake linings",
+      "Check the rear brake linings",
+      "Check that the brake system is functioning properly",
+      "Check the coolant level",
+      "Check for chain dirt accumulation",
+      "Check the chain, rear sprocket, engine sprocket, and chain guide",
+      "Check the chain tension",
+      "Check the tire condition",
+      "Check tire pressure",
+      "Check the spoke tension",
+      "Clean the dust boots of the fork legs",
+      "Bleed the fork legs",
+      "Check the air filter",
+      "Check the settings of all controls and ensure that they can be operated smoothly",
+      "Check all screws, nuts, and hose clamps regularly for tightness",
+      "Check the fuel level"
+    ] },
     yearly: [
       "Change the front brake fluid",
       "Change the rear brake fluid",

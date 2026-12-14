@@ -126,6 +126,78 @@ section { margin-top: 26px; }
 }
 .tip button { justify-self: start; background: var(--ink); color: #fff; border: 0; border-radius: 8px; padding: 9px 16px; font-weight: 700; min-height: 40px; }
 
+.tip.bk { grid-template-columns: 1fr auto; align-items: center; }
+.tip.bk p { margin: 0; font-weight: 700; }
+.tip.bk button { justify-self: end; }
+/* specs and before-you-ride: two buttons at the top of the page, and their sheets */
+.quick { margin-top: 16px; }
+.sub2 { font-size: 14px; font-weight: 700; margin: 0 0 8px; }
+.specs { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.specs > div { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 11px 14px; border-top: 1px solid var(--line); }
+.specs > div:first-child { border-top: 0; }
+.specs dt { grid-column: 1; font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.specs .pg { grid-column: 2; grid-row: 1; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.specs dd { grid-column: 1 / -1; margin: 0; font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
+.specs dd + dd { font-weight: 600; font-size: 15px; }
+.ridecount { font-size: 14px; font-weight: 800; margin: 0 0 8px; font-variant-numeric: tabular-nums; }
+.ridecount.done { color: var(--green); }
+.ride { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.ride li { border-top: 1px solid var(--line); }
+.ride li:first-child { border-top: 0; }
+.ride label { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; min-height: 48px; font-size: 15px; cursor: pointer; }
+.ride input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--ink); }
+.ride input:checked + span { color: var(--muted); text-decoration: line-through; }
+.specs dd.sn { font-size: 13px; font-weight: 500; color: var(--muted); margin-top: 3px; }
+/* photos: thumbnails under a History row, tiles in the entry form, one photo large */
+.phstrip { display: flex; gap: 8px; margin: 6px 0 2px 12px; }
+.phstrip button { padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; width: 64px; height: 64px; background: var(--card); }
+.phstrip img, .phtile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.phrow { display: flex; gap: 10px; margin-top: 8px; }
+.phrow:empty { display: none; }
+.phtile { position: relative; width: 84px; height: 84px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--card); }
+.phx { position: absolute; top: 0; right: 0; width: 44px; height: 44px; border: 0; background: transparent; color: #fff; font-size: 22px; line-height: 1; padding: 0 0 14px 14px; }
+.phx::before { content: ""; position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border-radius: 50%; background: rgba(11, 11, 11, .78); z-index: -1; }
+.phx { z-index: 0; }
+#phAdd { margin-top: 10px; width: 100%; letter-spacing: 0; text-transform: none; }
+#phCount { letter-spacing: 0; }
+.stack { display: grid; gap: 10px; margin-top: 16px; }
+.stack .btn { width: 100%; }
+.phbig { display: block; width: 100%; height: auto; max-height: 62vh; object-fit: contain; background: #0b0b0b; border-radius: 12px; margin-bottom: 14px; }
+/* this year's numbers */
+.season { margin-top: 16px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+.season .k { margin: 0; font-size: 11px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.season h3.k { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.srow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 0; }
+.srow div { min-width: 0; }
+.srow dt { font-size: 12px; color: var(--muted); }
+.srow dd { margin: 0; font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* the service record: plain black on white, the same on screen and on paper */
+.record { margin-top: 14px; background: #fff; color: #000; border: 1px solid var(--line); border-radius: 8px; padding: 14px; font-size: 13px; overflow-x: auto; }
+.record h1 { font-size: 18px; margin: 0; }
+.record .sub { margin: 2px 0 0; font-weight: 600; }
+.record .meta { margin: 2px 0 10px; color: #444; font-size: 12px; }
+.record table { width: 100%; border-collapse: collapse; }
+.record th, .record td { text-align: left; vertical-align: top; padding: 5px 6px; border-bottom: 1px solid #ccc; }
+.record th { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; border-bottom: 2px solid #000; }
+.record td { overflow-wrap: anywhere; }
+.record th.d, .record th.n { white-space: nowrap; width: 1%; }   /* date, hours and cost take only what they need; the name gets the rest */
+.record td.n, .record th.n { text-align: right; white-space: nowrap; }
+.record td.d { white-space: nowrap; }
+.record td .nt { display: block; color: #444; font-size: .92em; margin-top: 1px; overflow-wrap: anywhere; }
+.record tfoot td { font-weight: 800; border-bottom: 0; border-top: 2px solid #000; }
+.record .none { margin: 10px 0 0; }
+@media (max-width: 370px) { .record { padding: 10px; font-size: 12px; } .record th, .record td { padding: 5px 4px; } }
+#printRoot { display: none; }
+@media print {
+  html.printing, html.printing body { background: #fff !important; }
+  html.printing body > *:not(#printRoot) { display: none !important; }
+  html.printing #printRoot { display: block; }
+  html.printing .record { border: 0; border-radius: 0; padding: 0; margin: 0; font-size: 11pt; overflow: visible; }
+  html.printing .record tr { break-inside: avoid; }
+  html.printing .record thead { display: table-header-group; }
+  @page { margin: 14mm; }
+}
+
 /* filter chips */
 .chips { display: flex; gap: 6px; }
 .chips button {

@@ -7,6 +7,7 @@ A small phone web app to keep a log and maintenance record for one dirt bike.
 - The log stays on each phone (browser storage). No accounts, no server, no tracking.
 - Works with no signal after the first visit, and installs to the home screen.
 - **Back up** saves the log as a file; **Restore** reads it back.
+- Photos added to an entry stay on the phone, in each copy's own photo store, and a backup can hold them.
 
 Everything that is specific to one bike is in `settings.js`. Its service intervals are taken from the bike maker's owner's manual; the source is noted in that file. This is an independent project and is not affiliated with or endorsed by any motorcycle manufacturer. Always follow your own owner's manual and dealer.
 
