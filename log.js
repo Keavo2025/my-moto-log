@@ -609,22 +609,26 @@
     $('phLine').textContent = n ? 'Photos on this phone: ' + n + ', using ' + fmtBytes(bytes) + '. A backup can hold them too.' : '';
   }
   /* the entry form */
-  function phTile(url, onRemove) {
-    var d = el('span', 'phtile'), i = el('img'), x = el('button', 'phx', '×');
-    i.src = url; i.alt = 'Photo';
-    x.type = 'button'; x.setAttribute('aria-label', 'Remove this photo'); x.addEventListener('click', onRemove);
-    d.appendChild(i); d.appendChild(x);
+  function phTile(url, n, onOpen, onRemove) {
+    var d = el('span', 'phtile'), see = el('button', 'phsee'), i = el('img'), x = el('button', 'phx', 'Remove');
+    i.src = url; i.alt = '';
+    see.type = 'button'; see.setAttribute('aria-label', 'Open photo ' + n + ' large'); see.addEventListener('click', onOpen);
+    x.type = 'button'; x.setAttribute('aria-label', 'Remove photo ' + n); x.addEventListener('click', onRemove);
+    see.appendChild(i); d.appendChild(see); d.appendChild(x);
     return d;
   }
   function phFormRender(msg) {
     var row = $('phRow'); row.textContent = '';
+    var n = 0;
     phEdit.keep.forEach(function (m) {
-      row.appendChild(phTile(PH.urls[m.id], function () { phEdit.keep = phEdit.keep.filter(function (x) { return x !== m; }); phEdit.drop.push(m.id); phFormRender(); }));
+      row.appendChild(phTile(PH.urls[m.id], ++n, function () { openPhoto(m.id, true); },
+        function () { phEdit.keep = phEdit.keep.filter(function (x) { return x !== m; }); phEdit.drop.push(m.id); phFormRender(); }));
     });
     phEdit.add.forEach(function (a) {
-      row.appendChild(phTile(a.url, function () { URL.revokeObjectURL(a.url); phEdit.add = phEdit.add.filter(function (x) { return x !== a; }); phFormRender(); }));
+      row.appendChild(phTile(a.url, ++n, function () { showPhoto(a.buf, null, 'Not saved yet', true); },
+        function () { URL.revokeObjectURL(a.url); phEdit.add = phEdit.add.filter(function (x) { return x !== a; }); phFormRender(); }));
     });
-    var n = phEdit.keep.length + phEdit.add.length;
+    n = phEdit.keep.length + phEdit.add.length;
     $('phCount').textContent = '(' + n + ' of ' + MAX_PHOTOS + ')';
     $('phAdd').hidden = !PH.ok || n >= MAX_PHOTOS;
     $('phHint').textContent = msg || (!PH.ok ? 'This browser cannot keep photos.' : phEdit.drop.length ? 'A removed photo is deleted when you save.' : '');
@@ -644,21 +648,27 @@
     }).catch(function () { PH.busy = false; $('save').disabled = false; phFormRender('That photo could not be read. Nothing was added.'); });
   }
   /* one photo, large */
-  function openPhoto(id) {
+  function showPhoto(buf, id, meta, lookOnly) {
+    if (PH.bigUrl) URL.revokeObjectURL(PH.bigUrl);
+    PH.bigUrl = URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' })); PH.viewing = lookOnly ? null : id;
+    $('phBig').src = PH.bigUrl; $('phBig').alt = meta ? 'Photo: ' + meta : 'Photo';
+    $('phMeta').textContent = meta;
+    $('phDelRow').hidden = !!lookOnly;       /* opened from an entry's form it is for looking only: removing stays with the x and happens on Save */
+    $('phLook').hidden = !lookOnly;
+    openDialog($('phView')); $('phView').scrollTop = 0;
+  }
+  function openPhoto(id, lookOnly) {
     var m = PH.meta.filter(function (x) { return x.id === id; })[0];
     if (!m || !PH.ok) return;
     phReq(PH.db.transaction('full').objectStore('full').get(id)).then(function (rec) {
       if (!rec) throw new Error('gone');
-      if (PH.bigUrl) URL.revokeObjectURL(PH.bigUrl);
-      PH.bigUrl = URL.createObjectURL(new Blob([rec.data], { type: 'image/jpeg' })); PH.viewing = id;
       var e = state.entries.filter(function (x) { return x.id === m.entry; })[0];
-      $('phBig').src = PH.bigUrl; $('phBig').alt = e ? 'Photo: ' + entryTitle(e) : 'Photo';
-      $('phMeta').textContent = e ? fmtDate(e.date) + ' · ' + entryTitle(e) : '';
-      openDialog($('phView')); $('phView').scrollTop = 0;
+      showPhoto(rec.data, id, e ? fmtDate(e.date) + ' · ' + entryTitle(e) : '', lookOnly);
     }).catch(function () { toast('That photo could not be opened.'); });
   }
   function deletePhoto() {
     var id = PH.viewing;
+    if (!id) return;
     ask('Delete this photo? This cannot be undone.', 'Delete').then(function (yes) {
       if (!yes) return;
       phDelete([id]).then(phLoad).then(function () { closeDialog($('phView')); phAfter(); toast('Photo deleted.'); })
